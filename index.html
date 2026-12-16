@@ -27,11 +27,12 @@ nav button.on{color:var(--gold);font-weight:700}
 .card h2{text-align:center;font-size:1.6rem}
 .card img{width:100%;max-height:300px;object-fit:cover}
 .cols{display:grid;grid-template-columns:3fr 2fr;gap:18px}
+.cols>div:last-child{background:#c9a54e;padding:0 12px}.cols>div:last-child h3{color:var(--ink)}
 .cols h3{font:1.1rem Georgia,serif;color:var(--gold);border-bottom:1px solid var(--line)}
 .prep{white-space:pre-line}
 .cols ul{padding-left:18px}
 @media(max-width:480px){.cols{grid-template-columns:1fr}}
-@media print{nav,.noprint{display:none!important}body{background:#fff;padding:0}.cols{grid-template-columns:3fr 2fr}}
+@media print{nav,.noprint{display:none!important}body{background:#fff;padding:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}.cols{grid-template-columns:3fr 2fr}}
 </style>
 </head>
 <body>
@@ -99,7 +100,7 @@ function render(){
       (list.map(x=>`<div class="item row ${x.done?"done":""}"><label class="row grow"><input type="checkbox" ${x.done?"checked":""} data-${x.id?"item":"key"}="${esc(x.id||x.k)}"><span>${esc(x.text)}</span></label>${x.id?`<button data-a="rm" data-id="${x.id}" aria-label="Entfernen">✕</button>`:""}</div>`).join("")||"<p>Noch leer. Plane Gerichte oder füge Artikel hinzu.</p>");
     const inp=document.getElementById("new");inp.value=typed;if(focus)inp.focus();
   }else if(tab=="rec"){
-    app.innerHTML=`<h1>Rezepte</h1><p><button class="main" data-a="edit">Neues Rezept</button></p>`+(recipes().map(([k,r])=>`<div class="item row"><span class="grow">${esc(r.name)}</span><button data-a="show" data-id="${k}">Öffnen</button></div>`).join("")||"<p>Lege dein erstes Rezept an.</p>");
+    app.innerHTML=`<h1>Rezepte</h1><p><button class="main" data-a="edit">Neues Rezept</button> <button data-a="imp">Rezept importieren</button></p>`+(recipes().map(([k,r])=>`<div class="item row"><span class="grow">${esc(r.name)}</span><button data-a="show" data-id="${k}">Öffnen</button></div>`).join("")||"<p>Lege dein erstes Rezept an.</p>");
   }else{
     app.innerHTML=`<h1>Teilen</h1><p>Schick diesen Link an die zweite Person. Wer ihn hat, sieht und ändert alles.</p><input type="text" readonly value="${esc(location.href)}"><p><button class="main" data-a="copy">Link kopieren</button></p><p>Du hast selbst einen Link bekommen? Hier einfügen:</p><div class="row"><input type="text" id="join" class="grow"><button data-a="join">Verbinden</button></div>`;
   }
@@ -118,6 +119,9 @@ document.onclick=e=>{
   if(a=="show")view={id};
   if(a=="back")view=null;
   if(a=="edit")return edit(id);
+  if(a=="imp"){view={edit:null};app.innerHTML=`<h1>Rezept importieren</h1><p>Text hier einfügen:<textarea id="t" rows="10"></textarea></p><div class="row"><button class="main" data-a="doimp">Importieren</button><button data-a="back">Abbrechen</button></div>`;return}
+  if(a=="doimp"){let list;try{const t=document.getElementById("t").value.replace(/[“”„]/g,'"');list=[].concat(JSON.parse(t));if(!list.every(r=>r.name))throw 0}catch{return alert("Der Text ist unvollständig. Bitte den ganzen Block kopieren.")}
+    list.forEach(r=>{const x={name:String(r.name),ingredients:String(r.ingredients||""),steps:String(r.steps||""),photo:""},rid=uid();data.recipes[rid]=x;save("recipes",rid,x)});view=null}
   if(a=="print")return window.print();
   if(a=="del"&&confirm("Rezept wirklich löschen?")){view=null;deleteDoc(ref("recipes",id)).catch(fail)}
   if(a=="save"){const name=document.getElementById("n").value.trim();if(!name)return alert("Bitte gib einen Namen ein.");
