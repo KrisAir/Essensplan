@@ -6,6 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Essensplan">
 <title>Essensplan</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Montserrat&display=swap">
 <style>
 :root{--gold:#a8842c;--paper:#fff;--bg:#f7f4ec;--ink:#2b2618;--line:#e2d6b4}
 *{box-sizing:border-box}
@@ -23,16 +24,21 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--gold)}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--paper);border-top:2px solid var(--gold);padding-bottom:env(safe-area-inset-bottom)}
 nav button{flex:1;border:0;border-radius:0;padding:16px 4px}
 nav button.on{color:var(--gold);font-weight:700}
-.card{background:var(--paper);border:2px solid var(--gold);padding:18px;margin:12px 0}
-.card h2{text-align:center;font-size:1.6rem}
-.card img{width:100%;max-height:300px;object-fit:cover}
-.cols{display:grid;grid-template-columns:3fr 2fr;gap:18px}
-.cols>div:last-child{background:#c9a54e;padding:0 12px}.cols>div:last-child h3{color:var(--ink)}
-.cols h3{font:1.1rem Georgia,serif;color:var(--gold);border-bottom:1px solid var(--line)}
-.prep{white-space:pre-line}
-.cols ul{padding-left:18px}
-@media(max-width:480px){.cols{grid-template-columns:1fr}}
-@media print{nav,.noprint{display:none!important}body{background:#fff;padding:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}.cols{grid-template-columns:3fr 2fr}}
+.card{display:grid;grid-template-columns:1fr 1fr;background:var(--paper);color:#1d1a12;margin:12px 0;font-family:Montserrat,system-ui,sans-serif;font-size:.9rem;box-shadow:0 2px 12px #0002}
+.card h2,.card h3,.card .badge,.card li::before{font-family:"Bebas Neue",Impact,sans-serif;color:#1d1a12;font-weight:400}
+.card h2{font-size:2.3rem;line-height:1.05;margin:18px 12px}
+.card h3{font-size:1.7rem;margin:14px 0}
+.side{background:#c9a54e;text-align:center;overflow-wrap:anywhere}
+.side img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover}
+.side ul{list-style:none;padding:0 12px 18px;margin:0}
+.badge{display:inline-block;border:1px solid #fff;border-radius:50%;padding:5px 18px;font-size:1.1rem;transform:rotate(-3deg)}
+.prep{padding:12px 16px}
+.prep ol{list-style:none;padding:0;counter-reset:s}
+.prep li{counter-increment:s;position:relative;padding-left:24px;margin-bottom:14px}
+.prep li::before{content:counter(s);position:absolute;left:0;top:-3px;font-size:1.5rem}
+.tip{background:#e6e7e8;padding:12px;box-shadow:0 2px 6px #0003;transform:rotate(-1deg)}
+@media screen and (max-width:560px){.card{grid-template-columns:1fr}.side{order:-1}}
+@media print{nav,.noprint{display:none!important}body{background:#fff;padding:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}.card{box-shadow:none}}
 </style>
 </head>
 <body>
@@ -86,7 +92,10 @@ function render(){
   nav.innerHTML=[["week","Woche"],["shop","Einkauf"],["rec","Rezepte"],["share","Teilen"]].map(([k,t])=>`<button data-a="tab" data-id="${k}" class="${tab==k?"on":""}">${t}</button>`).join("");
   if(view?.edit!==undefined)return;
   if(view){const r=data.recipes[view.id];if(!r){view=null;return render()}
-    app.innerHTML=`<div class="card"><h2>${esc(r.name)}</h2>${r.photo?`<img src="${esc(r.photo)}" alt="">`:""}<div class="cols"><div><h3>Zubereitung</h3><p class="prep">${esc(r.steps)}</p></div><div><h3>Zutaten</h3><ul>${(r.ingredients||"").split("\n").filter(Boolean).map(l=>`<li>${esc(l)}</li>`).join("")}</ul></div></div></div>
+    const parts=(r.steps||"").split("\n").map(x=>x.trim()).filter(Boolean);
+    const tips=parts.filter(x=>x.startsWith("Hinweis:")),steps=parts.filter(x=>!x.startsWith("Hinweis:"));
+    const badge=steps.length>1&&steps[0].length<40&&!/^\d+\./.test(steps[0])?steps.shift():"";
+    app.innerHTML=`<div class="card"><div class="prep"><h3>Zubereitung</h3><ol>${steps.map(x=>`<li>${esc(x.replace(/^\d+\.\s*/,""))}</li>`).join("")}</ol>${tips.map(x=>`<p class="tip">${esc(x.slice(8).trim())}</p>`).join("")}</div><div class="side">${r.photo?`<img src="${esc(r.photo)}" alt="">`:""}<h2>${esc(r.name)}</h2>${badge?`<span class="badge">${esc(badge)}</span>`:""}<h3>Zutaten</h3><ul>${(r.ingredients||"").split("\n").filter(Boolean).map(l=>`<li>${esc(l)}</li>`).join("")}</ul></div></div>
     <div class="row noprint"><button data-a="back">Zurück</button><button data-a="edit" data-id="${view.id}">Ändern</button><button data-a="print">Als PDF</button><button data-a="del" data-id="${view.id}">Löschen</button></div>`;return}
   const toggle=`<div class="row">${["Diese Woche","Nächste Woche"].map((t,i)=>`<button class="grow ${offset==i?"main":""}" data-a="off" data-id="${i}">${t}</button>`).join("")}</div>`;
   if(tab=="week"){
