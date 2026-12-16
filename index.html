@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Essensplan">
+<title>Essensplan</title>
+<style>
+:root{--gold:#a8842c;--paper:#fff;--bg:#f7f4ec;--ink:#2b2618;--line:#e2d6b4}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;padding:env(safe-area-inset-top) 0 90px}
+main{max-width:640px;margin:auto;padding:16px}
+h1,h2{font-family:Georgia,serif;color:var(--gold);font-weight:400;margin:8px 0 14px}
+button,input,select,textarea{font:inherit;color:inherit;border:1px solid var(--line);border-radius:8px;background:var(--paper);padding:9px 12px;max-width:100%}
+button.main{background:var(--gold);border-color:var(--gold);color:#fff}
+input[type=text],textarea,select{width:100%}
+input[type=checkbox]{width:22px;height:22px;accent-color:var(--gold)}
+.row{display:flex;gap:8px;align-items:center;margin:8px 0}
+.row>.grow{flex:1;min-width:0}
+.item{background:var(--paper);border-bottom:1px solid var(--line);padding:10px}
+.done span{text-decoration:line-through;opacity:.5}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--paper);border-top:2px solid var(--gold);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;border:0;border-radius:0;padding:16px 4px}
+nav button.on{color:var(--gold);font-weight:700}
+.card{background:var(--paper);border:2px solid var(--gold);padding:18px;margin:12px 0}
+.card h2{text-align:center;font-size:1.6rem}
+.card img{width:100%;max-height:300px;object-fit:cover}
+.cols{display:grid;grid-template-columns:3fr 2fr;gap:18px}
+.cols h3{font:1.1rem Georgia,serif;color:var(--gold);border-bottom:1px solid var(--line)}
+.prep{white-space:pre-line}
+.cols ul{padding-left:18px}
+@media(max-width:480px){.cols{grid-template-columns:1fr}}
+@media print{nav,.noprint{display:none!important}body{background:#fff;padding:0}.cols{grid-template-columns:3fr 2fr}}
+</style>
+</head>
+<body>
+<main id="app">Lädt …</main>
+<nav id="nav"></nav>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getAuth,signInAnonymously} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {initializeFirestore,persistentLocalCache,persistentMultipleTabManager,collection,doc,onSnapshot,setDoc,deleteDoc} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const fb=initializeApp({apiKey:"AIzaSyALUoAPbeU4-VK_IuAalBQky3JnSYAp1HM",authDomain:"essensplan-70fb7.firebaseapp.com",projectId:"essensplan-70fb7",storageBucket:"essensplan-70fb7.firebasestorage.app",messagingSenderId:"251402085414",appId:"1:251402085414:web:294d034a0644f528e3b2e7"});
+const db=initializeFirestore(fb,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})});
+
+// Haushaltscode: aus dem Link, sonst gespeichert, sonst neu
+const valid=c=>/^[a-z0-9]{20,}$/.test(c||"");
+let stored;try{stored=localStorage.getItem("code")}catch{}
+let code=location.hash.slice(1);
+if(!valid(code))code=valid(stored)?stored:Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>"abcdefghjkmnpqrstuvwxyz23456789"[b%31]).join("");
+try{localStorage.setItem("code",code)}catch{}
+history.replaceState(null,"","#"+code);
+window.onhashchange=()=>location.reload();
+
+const app=document.getElementById("app"),nav=document.getElementById("nav");
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+const ref=(c,id)=>doc(db,"households",code,c,id);
+const fail=e=>alert("Speichern/Laden hat nicht geklappt: "+(e.code||e.message));
+const save=(c,id,data)=>setDoc(ref(c,id),data,{merge:true}).catch(fail);
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+
+let data={recipes:{},weeks:{},items:{}},tab="week",offset=0,view=null,photo="";
+const DAYS=["Montag","Dienstag","Mittwoch","Donnerstag","Freitag","Samstag","Sonntag"];
+function monday(){const d=new Date();d.setDate(d.getDate()-(d.getDay()+6)%7+7*offset);return d}
+const weekId=()=>{const d=monday();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`};
+const week=()=>data.weeks[weekId()]||{};
+const recipes=()=>Object.entries(data.recipes).sort((a,b)=>a[1].name.localeCompare(b[1].name,"de"));
+
+// Zutatenzeilen "200 g Linsen" zusammenzählen
+function shopping(){
+  const sum={};
+  Object.values(week().days||{}).forEach(id=>(data.recipes[id]?.ingredients||"").split("\n").filter(l=>l.trim()).forEach(l=>{
+    const m=l.trim().match(/^([\d.,]+)?\s*(?:(g|kg|ml|l|EL|TL|Dosen?|Stk|Bund|Zehen?|Prisen?|Packung|Pck)\.?\s+)?(.+)$/i);
+    const n=parseFloat((m[1]||"").replace(",",".")),unit=m[2]||"",name=m[3];
+    const k=(name+"|"+unit).toLowerCase();
+    sum[k]??={name,unit,n:0};sum[k].n+=n||0;
+  }));
+  return Object.entries(sum).map(([k,v])=>({k,text:[v.n?String(Math.round(v.n*100)/100).replace(".",","):"",v.unit,v.name].filter(Boolean).join(" ")}));
+}
+const BASE="Äpfel,Bananen,Brot,Butter,Eier,Joghurt,Kaffee,Käse,Kartoffeln,Milch,Nudeln,Reis,Tomaten,Zwiebeln,Knoblauch,Spülmittel,Toilettenpapier".split(",");
+
+function render(){
+  nav.innerHTML=[["week","Woche"],["shop","Einkauf"],["rec","Rezepte"],["share","Teilen"]].map(([k,t])=>`<button data-a="tab" data-id="${k}" class="${tab==k?"on":""}">${t}</button>`).join("");
+  if(view?.edit!==undefined)return;
+  if(view){const r=data.recipes[view.id];if(!r){view=null;return render()}
+    app.innerHTML=`<div class="card"><h2>${esc(r.name)}</h2>${r.photo?`<img src="${esc(r.photo)}" alt="">`:""}<div class="cols"><div><h3>Zubereitung</h3><p class="prep">${esc(r.steps)}</p></div><div><h3>Zutaten</h3><ul>${(r.ingredients||"").split("\n").filter(Boolean).map(l=>`<li>${esc(l)}</li>`).join("")}</ul></div></div></div>
+    <div class="row noprint"><button data-a="back">Zurück</button><button data-a="edit" data-id="${view.id}">Ändern</button><button data-a="print">Als PDF</button><button data-a="del" data-id="${view.id}">Löschen</button></div>`;return}
+  const toggle=`<div class="row">${["Diese Woche","Nächste Woche"].map((t,i)=>`<button class="grow ${offset==i?"main":""}" data-a="off" data-id="${i}">${t}</button>`).join("")}</div>`;
+  if(tab=="week"){
+    app.innerHTML=`<h1>Wochenplan</h1>${toggle}`+DAYS.map((d,i)=>{const id=week().days?.[i]||"";return `<div class="item">${d}<div class="row"><select class="grow" data-day="${i}" aria-label="${d}"><option value="">nichts geplant</option>${recipes().map(([k,r])=>`<option value="${k}" ${k==id?"selected":""}>${esc(r.name)}</option>`).join("")}</select>${data.recipes[id]?`<button data-a="show" data-id="${id}">Rezept</button>`:""}</div></div>`}).join("")+`<p><button class="main" data-a="dice">🎲 Woche würfeln</button></p>`;
+  }else if(tab=="shop"){
+    const checked=week().checked||{};
+    const list=[...shopping().map(x=>({...x,done:checked[x.k]})),...Object.entries(data.items).map(([id,x])=>({id,text:x.text,done:x.done}))].sort((a,b)=>!!a.done-!!b.done);
+    const old=document.getElementById("new"),typed=old?.value||"",focus=old&&document.activeElement==old;
+    const names=new Set([...BASE,...Object.values(data.items).map(x=>x.text)]);
+    app.innerHTML=`<h1>Einkaufsliste</h1>${toggle}<div class="row"><input type="text" id="new" class="grow" list="sug" placeholder="Artikel hinzufügen"><button class="main" data-a="add">Hinzufügen</button></div><datalist id="sug">${[...names].map(n=>`<option value="${esc(n)}">`).join("")}</datalist>`+
+      (list.map(x=>`<div class="item row ${x.done?"done":""}"><label class="row grow"><input type="checkbox" ${x.done?"checked":""} data-${x.id?"item":"key"}="${esc(x.id||x.k)}"><span>${esc(x.text)}</span></label>${x.id?`<button data-a="rm" data-id="${x.id}" aria-label="Entfernen">✕</button>`:""}</div>`).join("")||"<p>Noch leer. Plane Gerichte oder füge Artikel hinzu.</p>");
+    const inp=document.getElementById("new");inp.value=typed;if(focus)inp.focus();
+  }else if(tab=="rec"){
+    app.innerHTML=`<h1>Rezepte</h1><p><button class="main" data-a="edit">Neues Rezept</button></p>`+(recipes().map(([k,r])=>`<div class="item row"><span class="grow">${esc(r.name)}</span><button data-a="show" data-id="${k}">Öffnen</button></div>`).join("")||"<p>Lege dein erstes Rezept an.</p>");
+  }else{
+    app.innerHTML=`<h1>Teilen</h1><p>Schick diesen Link an die zweite Person. Wer ihn hat, sieht und ändert alles.</p><input type="text" readonly value="${esc(location.href)}"><p><button class="main" data-a="copy">Link kopieren</button></p><p>Du hast selbst einen Link bekommen? Hier einfügen:</p><div class="row"><input type="text" id="join" class="grow"><button data-a="join">Verbinden</button></div>`;
+  }
+}
+
+function edit(id){
+  const r=data.recipes[id]||{};view={edit:id||uid()};photo=r.photo||"";
+  app.innerHTML=`<h1>${id?"Rezept ändern":"Neues Rezept"}</h1><p>Name<input type="text" id="n" value="${esc(r.name)}"></p><p>Zutaten, eine pro Zeile<textarea id="z" rows="8" placeholder="200 g rote Linsen">${esc(r.ingredients)}</textarea></p><p>Zubereitung<textarea id="s" rows="8">${esc(r.steps)}</textarea></p><p>Foto<br><input type="file" id="f" accept="image/*"></p><div class="row"><button class="main" data-a="save">Speichern</button><button data-a="back">Abbrechen</button></div>`;
+}
+
+document.onclick=e=>{
+  const b=e.target.closest("[data-a]");if(!b)return;
+  const {a,id}=b.dataset;
+  if(a=="tab"){tab=id;view=null}
+  if(a=="off")offset=+id;
+  if(a=="show")view={id};
+  if(a=="back")view=null;
+  if(a=="edit")return edit(id);
+  if(a=="print")return window.print();
+  if(a=="del"&&confirm("Rezept wirklich löschen?")){view=null;deleteDoc(ref("recipes",id)).catch(fail)}
+  if(a=="save"){const name=document.getElementById("n").value.trim();if(!name)return alert("Bitte gib einen Namen ein.");
+    const rid=view.edit;view={id:rid};data.recipes[rid]={name,ingredients:document.getElementById("z").value,steps:document.getElementById("s").value,photo};save("recipes",rid,data.recipes[rid])}
+  if(a=="dice"){const ids=Object.keys(data.recipes);if(!ids.length)return alert("Lege zuerst Rezepte an.");
+    if(Object.values(week().days||{}).some(Boolean)&&!confirm("Vorhandenen Plan überschreiben?"))return;
+    let pool=[];const days={};DAYS.forEach((_,i)=>{if(!pool.length)pool=[...ids].sort(()=>Math.random()-.5);days[i]=pool.pop()});save("weeks",weekId(),{days})}
+  if(a=="add"){const i=document.getElementById("new"),text=i.value.trim();i.value="";if(text)save("items",uid(),{text,done:false})}
+  if(a=="rm")deleteDoc(ref("items",id)).catch(fail);
+  if(a=="copy")navigator.clipboard.writeText(location.href).then(()=>b.textContent="Link kopiert");
+  if(a=="join"){const c=document.getElementById("join").value.trim().split("#").pop();if(valid(c))location.hash=c;else alert("Das ist kein gültiger Einladungslink.");return}
+  render();
+};
+document.onkeydown=e=>{if(e.key=="Enter"&&e.target.id=="new")document.querySelector('[data-a="add"]').click()};
+document.onchange=e=>{
+  const t=e.target;
+  if(t.dataset.day)save("weeks",weekId(),{days:{[t.dataset.day]:t.value}});
+  if(t.dataset.key)save("weeks",weekId(),{checked:{[t.dataset.key]:t.checked}});
+  if(t.dataset.item)save("items",t.dataset.item,{done:t.checked});
+  if(t.id=="f"&&t.files[0]){const img=new Image();img.onload=()=>{const s=Math.min(1,900/Math.max(img.width,img.height)),c=document.createElement("canvas");c.width=img.width*s;c.height=img.height*s;c.getContext("2d").drawImage(img,0,0,c.width,c.height);photo=c.toDataURL("image/jpeg",.7);URL.revokeObjectURL(img.src)};img.src=URL.createObjectURL(t.files[0])}
+};
+
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");
+signInAnonymously(getAuth(fb)).then(()=>{
+  render();
+  for(const c of Object.keys(data))onSnapshot(collection(db,"households",code,c),s=>{data[c]=Object.fromEntries(s.docs.map(d=>[d.id,d.data()]));render()},fail);
+}).catch(e=>app.textContent="Anmeldung fehlgeschlagen: "+e.code+". Ist „Anonym“ in Firebase aktiviert?");
+</script>
+</body>
+</html>
