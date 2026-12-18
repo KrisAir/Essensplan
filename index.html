@@ -6,6 +6,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Essensplan">
 <title>Essensplan</title>
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="theme-color" content="#f6f1e4">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Montserrat&display=swap">
 <style>
 :root{--gold:#a8842c;--paper:#fff;--bg:#f7f4ec;--ink:#2b2618;--line:#e2d6b4}
@@ -38,6 +40,19 @@ nav button.on{color:var(--gold);font-weight:700}
 .prep li::before{content:counter(s);position:absolute;left:0;top:-3px;font-size:1.5rem}
 .tip{background:#e6e7e8;padding:12px;box-shadow:0 2px 6px #0003;transform:rotate(-1deg)}
 @media screen and (max-width:560px){.card{grid-template-columns:1fr}.side{order:-1}}
+/* Glas-Optik */
+html{background:#f6f1e4}
+body{background:transparent;padding-bottom:120px}
+body::before{content:"";position:fixed;inset:0;z-index:-1;background:radial-gradient(circle at 12% 8%,#e8cf8aa0,transparent 45%),radial-gradient(circle at 92% 38%,#b9d3f0a0,transparent 45%),radial-gradient(circle at 25% 96%,#e9c1d6a0,transparent 45%),#f6f1e4}
+.item,button,input[type=text],textarea,select,nav{-webkit-backdrop-filter:blur(18px) saturate(170%);backdrop-filter:blur(18px) saturate(170%)}
+.item{background:rgba(255,255,255,.55);border:1px solid rgba(255,255,255,.75);border-radius:22px;margin:10px 0;padding:12px 14px;box-shadow:0 6px 24px rgba(90,70,20,.09),inset 0 1px 0 rgba(255,255,255,.9)}
+button,input[type=text],textarea,select{background:rgba(255,255,255,.6);border:1px solid rgba(255,255,255,.85);border-radius:999px;box-shadow:0 2px 10px rgba(90,70,20,.08),inset 0 1px 0 rgba(255,255,255,.9)}
+textarea{border-radius:20px}
+button.main{background:linear-gradient(180deg,#c9a54e,#a8842c);border-color:#d8bb72;color:#fff;box-shadow:0 4px 14px rgba(168,132,44,.4),inset 0 1px 0 rgba(255,255,255,.45)}
+nav{left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom));max-width:616px;margin:0 auto;padding:6px;border:1px solid rgba(255,255,255,.8);border-radius:32px;background:rgba(255,255,255,.5);box-shadow:0 10px 34px rgba(60,45,10,.18),inset 0 1px 0 rgba(255,255,255,.95)}
+nav button{background:transparent;border:0;border-radius:26px;padding:12px 4px;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+nav button.on{background:rgba(255,255,255,.8);box-shadow:0 2px 10px rgba(90,70,20,.15)}
+.card{border-radius:26px;overflow:hidden;box-shadow:0 10px 34px rgba(90,70,20,.18)}
 @media print{nav,.noprint{display:none!important}body{background:#fff;padding:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}.card{box-shadow:none}}
 </style>
 </head>
