@@ -55,9 +55,9 @@ nav button.on{background:rgba(255,255,255,.8);box-shadow:0 2px 10px rgba(90,70,2
 .card{border-radius:26px;overflow:hidden;box-shadow:0 10px 34px rgba(90,70,20,.18)}
 .sec{font-size:1.2rem;margin:18px 4px 4px}
 .cook{position:fixed;inset:0;z-index:100;background:#f6f1e4;padding:calc(16px + env(safe-area-inset-top)) 18px calc(16px + env(safe-area-inset-bottom));overflow:auto}
-.cook .step{font-size:1.7rem;line-height:1.4;margin:28px 0}
-.cook li{font-size:1.2rem;margin:6px 0}
-.cook button{flex:1;padding:16px;font-size:1.1rem}
+.cook ol,.cook ul{padding-left:26px}
+.cook li{font-size:1.25rem;line-height:1.45;margin:0 0 16px}
+.cook button{padding:10px 14px}
 @media print{nav,.noprint{display:none!important}body{background:#fff;padding:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}.card{box-shadow:none}}
 </style>
 </head>
@@ -98,6 +98,7 @@ const week=()=>data.weeks[weekId()]||{};
 const recipes=()=>Object.entries(data.recipes).sort((a,b)=>a[1].name.localeCompare(b[1].name,"de"));
 
 const settings=()=>data.settings.main||{};
+const lockIcon=on=>`<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="#9aa1a9" stroke-width="2.4" stroke-linecap="round" ${on?"":'transform="rotate(38 16 11)"'}/><rect x="5" y="11" width="14" height="10" rx="2.5" fill="${on?"#a8842c":"#d9cfae"}"/></svg>`;
 const persons=()=>settings().persons??2;
 const persRow=p=>`<div class="row"><span>Personen</span><select data-p="1" class="grow"><option value="0">wie im Rezept</option>${[1,2,3,4,5,6,7,8].map(n=>`<option value="${n}" ${n==p?"selected":""}>${n}</option>`).join("")}</select></div>`;
 const num=x=>{x=parseFloat(String(x).replace(",","."));return isNaN(x)?0:x};
@@ -130,8 +131,8 @@ function unlock(){try{wl?.release()}catch{}wl=null}
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&view?.cook!==undefined)lock()});
 const BASE="Äpfel,Bananen,Brot,Butter,Eier,Joghurt,Kaffee,Käse,Kartoffeln,Milch,Nudeln,Reis,Tomaten,Zwiebeln,Knoblauch,Spülmittel,Toilettenpapier".split(",");
 
-function cookView(r,st,p){const i=Math.max(0,Math.min(view.cook,st.length-1));
-  app.innerHTML=`<div class="cook"><div class="row"><b class="grow">${esc(r.name)}</b><button data-a="cend">Beenden</button></div>${view.ing?`<ul>${ingList(r,p).map(l=>`<li>${esc(l)}</li>`).join("")}</ul>`:`<p class="step">${esc((st[i]||"").replace(/^\d+\.\s*/,""))}</p>`}<div class="row"><button data-a="cprev" ${i?"":"disabled"}>Zurück</button><button data-a="cing">${view.ing?"Schritt":"Zutaten"}</button><button class="main" data-a="cnext" ${i<st.length-1?"":"disabled"}>Weiter</button></div><p>Schritt ${i+1} von ${st.length}</p></div>`}
+function cookView(r,st,p){
+  app.innerHTML=`<div class="cook"><div class="row"><b class="grow">${esc(r.name)}</b><button data-a="cing">${view.ing?"Schritte":"Zutaten"}</button><button data-a="cend">Beenden</button></div>${view.ing?`<ul>${ingList(r,p).map(l=>`<li>${esc(l)}</li>`).join("")}</ul>`:`<ol>${st.map(x=>`<li>${esc(x.replace(/^\d+\.\s*/,""))}</li>`).join("")}</ol>`}</div>`}
 function render(){
   nav.innerHTML=[["week","Woche"],["shop","Einkauf"],["rec","Rezepte"],["pan","Vorrat"],["share","Teilen"]].map(([k,t])=>`<button data-a="tab" data-id="${k}" class="${tab==k?"on":""}">${t}</button>`).join("");
   nav.style.display=view?.cook!==undefined?"none":"";
@@ -145,7 +146,7 @@ function render(){
     <div class="row noprint"><button data-a="back">Zurück</button><button data-a="edit" data-id="${view.id}">Ändern</button><button data-a="print">Als PDF</button><button data-a="del" data-id="${view.id}">Löschen</button></div>`;return}
   const toggle=`<div class="row">${["Diese Woche","Nächste Woche"].map((t,i)=>`<button class="grow ${offset==i?"main":""}" data-a="off" data-id="${i}">${t}</button>`).join("")}</div>`;
   if(tab=="week"){const lk=week().locked||{};
-    app.innerHTML=`<h1>Wochenplan</h1>${toggle}${persRow(persons())}`+DAYS.map((d,i)=>{const id=week().days?.[i]||"";return `<div class="item">${d}<div class="row"><select class="grow" data-day="${i}" aria-label="${d}"><option value="">nichts geplant</option>${recipes().map(([k,r])=>`<option value="${k}" ${k==id?"selected":""}>${esc(r.name)}</option>`).join("")}</select><button data-a="lock" data-id="${i}" aria-label="Tag festhalten" title="Beim Würfeln festhalten">${lk[i]?"🔒":"🔓"}</button>${data.recipes[id]?`<button data-a="show" data-id="${id}">Rezept</button>`:""}</div></div>`}).join("")+`<p><button class="main" data-a="dice">🎲 Woche würfeln</button></p>`;
+    app.innerHTML=`<h1>Wochenplan</h1>${toggle}${persRow(persons())}`+DAYS.map((d,i)=>{const id=week().days?.[i]||"";return `<div class="item">${d}<div class="row"><select class="grow" data-day="${i}" aria-label="${d}"><option value="">nichts geplant</option>${recipes().map(([k,r])=>`<option value="${k}" ${k==id?"selected":""}>${esc(r.name)}</option>`).join("")}</select><button data-a="lock" data-id="${i}" aria-label="Tag festhalten" title="Beim Würfeln festhalten">${lockIcon(!!lk[i])}</button>${data.recipes[id]?`<button data-a="show" data-id="${id}">Rezept</button>`:""}</div></div>`}).join("")+`<p><button class="main" data-a="dice">🎲 Woche würfeln</button></p>`;
   }else if(tab=="shop"){
     const checked=week().checked||{},p=persons(),secs=["Obst & Gemüse","Kühlregal","Übriges"];
     const list=[...shopping().map(x=>({...x,done:checked[x.k]})),...Object.entries(data.items).map(([id,x])=>({id,cat:cat(x.text,""),text:x.text,done:x.done}))];
@@ -162,7 +163,7 @@ function render(){
     app.innerHTML=`<h1>Vorrat</h1><div class="row"><input type="text" id="npan" class="grow" placeholder="Zutat hinzufügen"><button class="main" data-a="addp">Hinzufügen</button></div>`+Object.entries(data.pantry).sort((a,b)=>a[1].name.localeCompare(b[1].name,"de")).map(([k,x])=>`<div class="item row"><label class="row grow"><input type="checkbox" data-pan="${esc(k)}" ${x.have?"checked":""}><span>${esc(x.name)}</span></label><button data-a="rmp" data-id="${esc(k)}" aria-label="Entfernen">✕</button></div>`).join("");
     const inp=document.getElementById("npan");inp.value=typed;if(focus)inp.focus();
   }else{
-    app.innerHTML=`<h1>Teilen</h1><p>Schick diesen Link an die zweite Person. Wer ihn hat, sieht und ändert alles.</p><input type="text" readonly value="${esc(location.href)}"><p><button class="main" data-a="copy">Link kopieren</button></p><p>Du hast selbst einen Link bekommen? Hier einfügen:</p><div class="row"><input type="text" id="join" class="grow"><button data-a="join">Verbinden</button></div>`;
+    app.innerHTML=`<h1>Teilen</h1><p>Schick diesen Link an die zweite Person. Wer ihn hat, sieht und ändert alles.</p><input type="text" readonly value="${esc(location.href)}"><p><button class="main" data-a="copy">Link kopieren</button></p><p style="opacity:.5">Version 5 (18.12.2026)</p><p>Du hast selbst einen Link bekommen? Hier einfügen:</p><div class="row"><input type="text" id="join" class="grow"><button data-a="join">Verbinden</button></div>`;
   }
 }
 
@@ -199,8 +200,6 @@ document.onclick=e=>{
   if(a=="lock")save("weeks",weekId(),{locked:{[id]:!(week().locked||{})[id]}});
   if(a=="pm"){const r=data.recipes[view.id];view.p=Math.max(1,(view.p||serv(r))+ +id)}
   if(a=="cook"){view.cook=0;view.ing=false;lock()}
-  if(a=="cnext")view.cook++;
-  if(a=="cprev")view.cook--;
   if(a=="cing")view.ing=!view.ing;
   if(a=="cend"){delete view.cook;delete view.ing;unlock()}
   if(a=="addp"){const i=document.getElementById("npan"),n=i.value.trim();i.value="";if(n)save("pantry",slug(n),{name:n})}
