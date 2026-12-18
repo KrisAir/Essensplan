@@ -109,7 +109,7 @@ function render(){
       (list.map(x=>`<div class="item row ${x.done?"done":""}"><label class="row grow"><input type="checkbox" ${x.done?"checked":""} data-${x.id?"item":"key"}="${esc(x.id||x.k)}"><span>${esc(x.text)}</span></label>${x.id?`<button data-a="rm" data-id="${x.id}" aria-label="Entfernen">✕</button>`:""}</div>`).join("")||"<p>Noch leer. Plane Gerichte oder füge Artikel hinzu.</p>");
     const inp=document.getElementById("new");inp.value=typed;if(focus)inp.focus();
   }else if(tab=="rec"){
-    app.innerHTML=`<h1>Rezepte</h1><p><button class="main" data-a="edit">Neues Rezept</button> <button data-a="imp">Rezept importieren</button></p>`+(recipes().map(([k,r])=>`<div class="item row"><span class="grow">${esc(r.name)}</span><button data-a="show" data-id="${k}">Öffnen</button></div>`).join("")||"<p>Lege dein erstes Rezept an.</p>");
+    app.innerHTML=`<h1>Rezepte</h1><p><button class="main" data-a="edit">Neues Rezept</button> <button data-a="imp">Rezept importieren</button></p>`+(recipes().map(([k,r])=>`<div class="item row"><label class="row" title="Beim Würfeln erlaubt"><input type="checkbox" data-dice="${k}" ${r.dice===false?"":"checked"} aria-label="Beim Würfeln erlaubt"> 🎲</label><span class="grow">${esc(r.name)}</span><button data-a="show" data-id="${k}">Öffnen</button></div>`).join("")||"<p>Lege dein erstes Rezept an.</p>");
   }else{
     app.innerHTML=`<h1>Teilen</h1><p>Schick diesen Link an die zweite Person. Wer ihn hat, sieht und ändert alles.</p><input type="text" readonly value="${esc(location.href)}"><p><button class="main" data-a="copy">Link kopieren</button></p><p>Du hast selbst einen Link bekommen? Hier einfügen:</p><div class="row"><input type="text" id="join" class="grow"><button data-a="join">Verbinden</button></div>`;
   }
@@ -135,9 +135,9 @@ document.onclick=e=>{
   if(a=="del"&&confirm("Rezept wirklich löschen?")){view=null;deleteDoc(ref("recipes",id)).catch(fail)}
   if(a=="save"){const name=document.getElementById("n").value.trim();if(!name)return alert("Bitte gib einen Namen ein.");
     const rid=view.edit;view={id:rid};data.recipes[rid]={name,ingredients:document.getElementById("z").value,steps:document.getElementById("s").value,photo};save("recipes",rid,data.recipes[rid])}
-  if(a=="dice"){const ids=Object.keys(data.recipes);if(!ids.length)return alert("Lege zuerst Rezepte an.");
+  if(a=="dice"){const ids=Object.keys(data.recipes).filter(k=>data.recipes[k].dice!==false);if(!ids.length)return alert("Es ist kein Rezept zum Würfeln freigegeben.");
     if(Object.values(week().days||{}).some(Boolean)&&!confirm("Vorhandenen Plan überschreiben?"))return;
-    let pool=[];const days={};DAYS.forEach((_,i)=>{if(!pool.length)pool=[...ids].sort(()=>Math.random()-.5);days[i]=pool.pop()});save("weeks",weekId(),{days})}
+    const pool=[...ids].sort(()=>Math.random()-.5),days={};DAYS.forEach((_,i)=>{days[i]=pool.pop()||""});save("weeks",weekId(),{days})}
   if(a=="add"){const i=document.getElementById("new"),text=i.value.trim();i.value="";if(text)save("items",uid(),{text,done:false})}
   if(a=="rm")deleteDoc(ref("items",id)).catch(fail);
   if(a=="copy")navigator.clipboard.writeText(location.href).then(()=>b.textContent="Link kopiert");
@@ -147,6 +147,7 @@ document.onclick=e=>{
 document.onkeydown=e=>{if(e.key=="Enter"&&e.target.id=="new")document.querySelector('[data-a="add"]').click()};
 document.onchange=e=>{
   const t=e.target;
+  if(t.dataset.dice)save("recipes",t.dataset.dice,{dice:t.checked});
   if(t.dataset.day)save("weeks",weekId(),{days:{[t.dataset.day]:t.value}});
   if(t.dataset.key)save("weeks",weekId(),{checked:{[t.dataset.key]:t.checked}});
   if(t.dataset.item)save("items",t.dataset.item,{done:t.checked});
