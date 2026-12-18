@@ -98,6 +98,8 @@ const week=()=>data.weeks[weekId()]||{};
 const recipes=()=>Object.entries(data.recipes).sort((a,b)=>a[1].name.localeCompare(b[1].name,"de"));
 
 const settings=()=>data.settings.main||{};
+const persons=()=>settings().persons??2;
+const persRow=p=>`<div class="row"><span>Personen</span><select data-p="1" class="grow"><option value="0">wie im Rezept</option>${[1,2,3,4,5,6,7,8].map(n=>`<option value="${n}" ${n==p?"selected":""}>${n}</option>`).join("")}</select></div>`;
 const num=x=>{x=parseFloat(String(x).replace(",","."));return isNaN(x)?0:x};
 const fmt=n=>String(n>=10?Math.round(n):Math.round(n*100)/100).replace(".",",");
 const serv=r=>+r.servings||+((r.steps||"").match(/(\d+)\s*Portionen/)||[])[1]||0;
@@ -114,7 +116,7 @@ function cat(name,unit){const s=name.toLowerCase();
   return 2}
 function covered(name){const s=name.toLowerCase();let m=Object.values(data.pantry).filter(p=>s.includes(p.name.toLowerCase()));
   m=m.filter(a=>!m.some(b=>b!==a&&b.name.toLowerCase().includes(a.name.toLowerCase())));return m.length>0&&m.every(p=>p.have)}
-function shopping(){const sum={},p=settings().persons||0;
+function shopping(){const sum={},p=persons();
   Object.values(week().days||{}).forEach(id=>{const r=data.recipes[id];if(!r)return;const f=factor(r,p);
     (r.ingredients||"").split("\n").filter(l=>l.trim()).forEach(l=>{const m=l.trim().match(ING),name=m[3],unit=m[2]||"";if(covered(name))return;
       const k=(name+"|"+unit).toLowerCase();sum[k]??={name,unit,n:0};sum[k].n+=num(m[1])*f})});
@@ -143,21 +145,21 @@ function render(){
     <div class="row noprint"><button data-a="back">Zurück</button><button data-a="edit" data-id="${view.id}">Ändern</button><button data-a="print">Als PDF</button><button data-a="del" data-id="${view.id}">Löschen</button></div>`;return}
   const toggle=`<div class="row">${["Diese Woche","Nächste Woche"].map((t,i)=>`<button class="grow ${offset==i?"main":""}" data-a="off" data-id="${i}">${t}</button>`).join("")}</div>`;
   if(tab=="week"){const lk=week().locked||{};
-    app.innerHTML=`<h1>Wochenplan</h1>${toggle}`+DAYS.map((d,i)=>{const id=week().days?.[i]||"";return `<div class="item">${d}<div class="row"><select class="grow" data-day="${i}" aria-label="${d}"><option value="">nichts geplant</option>${recipes().map(([k,r])=>`<option value="${k}" ${k==id?"selected":""}>${esc(r.name)}</option>`).join("")}</select><button data-a="lock" data-id="${i}" aria-label="Tag festhalten" title="Beim Würfeln festhalten">${lk[i]?"🔒":"🔓"}</button>${data.recipes[id]?`<button data-a="show" data-id="${id}">Rezept</button>`:""}</div></div>`}).join("")+`<p><button class="main" data-a="dice">🎲 Woche würfeln</button></p>`;
+    app.innerHTML=`<h1>Wochenplan</h1>${toggle}${persRow(persons())}`+DAYS.map((d,i)=>{const id=week().days?.[i]||"";return `<div class="item">${d}<div class="row"><select class="grow" data-day="${i}" aria-label="${d}"><option value="">nichts geplant</option>${recipes().map(([k,r])=>`<option value="${k}" ${k==id?"selected":""}>${esc(r.name)}</option>`).join("")}</select><button data-a="lock" data-id="${i}" aria-label="Tag festhalten" title="Beim Würfeln festhalten">${lk[i]?"🔒":"🔓"}</button>${data.recipes[id]?`<button data-a="show" data-id="${id}">Rezept</button>`:""}</div></div>`}).join("")+`<p><button class="main" data-a="dice">🎲 Woche würfeln</button></p>`;
   }else if(tab=="shop"){
-    const checked=week().checked||{},p=settings().persons||0,secs=["Obst & Gemüse","Kühlregal","Übriges"];
+    const checked=week().checked||{},p=persons(),secs=["Obst & Gemüse","Kühlregal","Übriges"];
     const list=[...shopping().map(x=>({...x,done:checked[x.k]})),...Object.entries(data.items).map(([id,x])=>({id,cat:cat(x.text,""),text:x.text,done:x.done}))];
     const old=document.getElementById("new"),typed=old?.value||"",focus=old&&document.activeElement==old;
     const names=new Set([...BASE,...Object.values(data.items).map(x=>x.text)]);
     const rowH=x=>`<div class="item row ${x.done?"done":""}"><label class="row grow"><input type="checkbox" ${x.done?"checked":""} data-${x.id?"item":"key"}="${esc(x.id||x.k)}"><span>${esc(x.text)}</span></label>${x.id?`<button data-a="rm" data-id="${x.id}" aria-label="Entfernen">✕</button>`:""}</div>`;
-    app.innerHTML=`<h1>Einkaufsliste</h1>${toggle}<div class="row"><span>Mengen für</span><select data-p="1" class="grow"><option value="0">wie im Rezept</option>${[1,2,3,4,5,6,7,8].map(n=>`<option value="${n}" ${n==p?"selected":""}>${n} ${n==1?"Person":"Personen"}</option>`).join("")}</select></div><div class="row"><input type="text" id="new" class="grow" list="sug" placeholder="Artikel hinzufügen"><button class="main" data-a="add">Hinzufügen</button></div><datalist id="sug">${[...names].map(n=>`<option value="${esc(n)}">`).join("")}</datalist>`+
+    app.innerHTML=`<h1>Einkaufsliste</h1>${toggle}${persRow(p)}<div class="row"><input type="text" id="new" class="grow" list="sug" placeholder="Artikel hinzufügen"><button class="main" data-a="add">Hinzufügen</button></div><datalist id="sug">${[...names].map(n=>`<option value="${esc(n)}">`).join("")}</datalist>`+
       (secs.map((t,c)=>{const L=list.filter(x=>x.cat==c).sort((a,b)=>!!a.done-!!b.done);return L.length?`<h2 class="sec">${t}</h2>`+L.map(rowH).join(""):""}).join("")||"<p>Noch leer. Plane Gerichte oder füge Artikel hinzu.</p>");
     const inp=document.getElementById("new");inp.value=typed;if(focus)inp.focus();
   }else if(tab=="rec"){
     app.innerHTML=`<h1>Rezepte</h1><p><button class="main" data-a="edit">Neues Rezept</button> <button data-a="imp">Rezept importieren</button></p>`+(recipes().map(([k,r])=>`<div class="item row"><label class="row" title="Beim Würfeln erlaubt"><input type="checkbox" data-dice="${k}" ${r.dice===false?"":"checked"} aria-label="Beim Würfeln erlaubt"> 🎲</label><span class="grow">${esc(r.name)}</span><button data-a="show" data-id="${k}">Öffnen</button></div>`).join("")||"<p>Lege dein erstes Rezept an.</p>");
   }else if(tab=="pan"){
     const old=document.getElementById("npan"),typed=old?.value||"",focus=old&&document.activeElement==old;
-    app.innerHTML=`<h1>Vorrat</h1><p>Mit Haken = ist zu Hause und kommt nicht auf die Einkaufsliste. Ohne Haken kommt es auf die Liste, sobald ein Rezept es braucht.</p><div class="row"><input type="text" id="npan" class="grow" placeholder="Zutat hinzufügen"><button class="main" data-a="addp">Hinzufügen</button></div>`+Object.entries(data.pantry).sort((a,b)=>a[1].name.localeCompare(b[1].name,"de")).map(([k,x])=>`<div class="item row"><label class="row grow"><input type="checkbox" data-pan="${esc(k)}" ${x.have?"checked":""}><span>${esc(x.name)}</span></label><button data-a="rmp" data-id="${esc(k)}" aria-label="Entfernen">✕</button></div>`).join("");
+    app.innerHTML=`<h1>Vorrat</h1><div class="row"><input type="text" id="npan" class="grow" placeholder="Zutat hinzufügen"><button class="main" data-a="addp">Hinzufügen</button></div>`+Object.entries(data.pantry).sort((a,b)=>a[1].name.localeCompare(b[1].name,"de")).map(([k,x])=>`<div class="item row"><label class="row grow"><input type="checkbox" data-pan="${esc(k)}" ${x.have?"checked":""}><span>${esc(x.name)}</span></label><button data-a="rmp" data-id="${esc(k)}" aria-label="Entfernen">✕</button></div>`).join("");
     const inp=document.getElementById("npan");inp.value=typed;if(focus)inp.focus();
   }else{
     app.innerHTML=`<h1>Teilen</h1><p>Schick diesen Link an die zweite Person. Wer ihn hat, sieht und ändert alles.</p><input type="text" readonly value="${esc(location.href)}"><p><button class="main" data-a="copy">Link kopieren</button></p><p>Du hast selbst einen Link bekommen? Hier einfügen:</p><div class="row"><input type="text" id="join" class="grow"><button data-a="join">Verbinden</button></div>`;
@@ -174,7 +176,7 @@ document.onclick=e=>{
   const {a,id}=b.dataset;
   if(a=="tab"){tab=id;view=null}
   if(a=="off")offset=+id;
-  if(a=="show")view={id,p:settings().persons||serv(data.recipes[id])||0};
+  if(a=="show")view={id,p:persons()||serv(data.recipes[id])||0};
   if(a=="back")view=null;
   if(a=="edit")return edit(id);
   if(a=="imp"){view={edit:null};app.innerHTML=`<h1>Rezept importieren</h1><p>Text hier einfügen:<textarea id="t" rows="10"></textarea></p><div class="row"><button class="main" data-a="doimp">Importieren</button><button data-a="back">Abbrechen</button></div>`;return}
