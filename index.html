@@ -53,6 +53,11 @@ nav{left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom));max-wid
 nav button{background:transparent;border:0;border-radius:26px;padding:12px 4px;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
 nav button.on{background:rgba(255,255,255,.8);box-shadow:0 2px 10px rgba(90,70,20,.15)}
 .card{border-radius:26px;overflow:hidden;box-shadow:0 10px 34px rgba(90,70,20,.18)}
+.sec{font-size:1.2rem;margin:18px 4px 4px}
+.cook{position:fixed;inset:0;z-index:100;background:#f6f1e4;padding:calc(16px + env(safe-area-inset-top)) 18px calc(16px + env(safe-area-inset-bottom));overflow:auto}
+.cook .step{font-size:1.7rem;line-height:1.4;margin:28px 0}
+.cook li{font-size:1.2rem;margin:6px 0}
+.cook button{flex:1;padding:16px;font-size:1.1rem}
 @media print{nav,.noprint{display:none!important}body{background:#fff;padding:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}.card{box-shadow:none}}
 </style>
 </head>
@@ -83,48 +88,77 @@ const fail=e=>alert("Speichern/Laden hat nicht geklappt: "+(e.code||e.message));
 const save=(c,id,data)=>setDoc(ref(c,id),data,{merge:true}).catch(fail);
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 
-let data={recipes:{},weeks:{},items:{}},tab="week",offset=0,view=null,photo="";
+let data={recipes:{},weeks:{},items:{},pantry:{},settings:{}},tab="week",offset=0,view=null,photo="",wl=null;
 const DAYS=["Montag","Dienstag","Mittwoch","Donnerstag","Freitag","Samstag","Sonntag"];
 function monday(){const d=new Date();d.setDate(d.getDate()-(d.getDay()+6)%7+7*offset);return d}
+const wid=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+const lastWeek=()=>{const d=monday();d.setDate(d.getDate()-7);return data.weeks[wid(d)]||{}};
 const weekId=()=>{const d=monday();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`};
 const week=()=>data.weeks[weekId()]||{};
 const recipes=()=>Object.entries(data.recipes).sort((a,b)=>a[1].name.localeCompare(b[1].name,"de"));
 
-// Zutatenzeilen "200 g Linsen" zusammenzählen
-function shopping(){
-  const sum={};
-  Object.values(week().days||{}).forEach(id=>(data.recipes[id]?.ingredients||"").split("\n").filter(l=>l.trim()).forEach(l=>{
-    const m=l.trim().match(/^([\d.,]+)?\s*(?:(g|kg|ml|l|EL|TL|Dosen?|Stk|Bund|Zehen?|Prisen?|Packung|Pck)\.?\s+)?(.+)$/i);
-    const n=parseFloat((m[1]||"").replace(",",".")),unit=m[2]||"",name=m[3];
-    const k=(name+"|"+unit).toLowerCase();
-    sum[k]??={name,unit,n:0};sum[k].n+=n||0;
-  }));
-  return Object.entries(sum).map(([k,v])=>({k,text:[v.n?String(Math.round(v.n*100)/100).replace(".",","):"",v.unit,v.name].filter(Boolean).join(" ")}));
-}
+const settings=()=>data.settings.main||{};
+const num=x=>{x=parseFloat(String(x).replace(",","."));return isNaN(x)?0:x};
+const fmt=n=>String(n>=10?Math.round(n):Math.round(n*100)/100).replace(".",",");
+const serv=r=>+r.servings||+((r.steps||"").match(/(\d+)\s*Portionen/)||[])[1]||0;
+const factor=(r,p)=>{const s=serv(r);return p&&s?p/s:1};
+const scaleLine=(l,f)=>f==1?l:l.replace(/^[\d.,]+/,m=>fmt(num(m)*f));
+const ING=/^([\d.,]+)?\s*(?:(g|kg|ml|l|EL|TL|Dosen?|Stk|Bund|Zehen?|Prisen?|Packung|Pck)\.?\s+)?(.+)$/i;
+const slug=n=>n.toLowerCase().replace(/[^a-z0-9äöüß]+/g,"_");
+const DEFAULTS="Salz,Pfeffer,Cayennepfeffer,Paprikapulver,Kurkuma,Kreuzkümmel,Korianderpulver,Garam Masala,Curry,Muskat,Chiliflocken,Chilipulver,Zimt,Oregano,Italienische Kräuter,Knoblauchpulver,Zucker,Öl,Gemüsebrühe".split(",");
+const has=(s,a)=>a.some(w=>s.includes(w));
+function cat(name,unit){const s=name.toLowerCase();
+  if(/^dosen?$/i.test(unit)||has(s,["pulver","mark","brühe","flocken","kokos","salz","pfeffer"]))return 2;
+  if(has(s,["käse","feta","halloumi","mozzarella","joghurt","milch","sahne","butter","eier","quark","gnocchi","tofu","geschnetzelt"]))return 1;
+  if(has(s,["zwiebel","knoblauch","ingwer","kürbis","lauch","paprika","tomate","jalape","chili","limette","zitrone","apfel","äpfel","banane","koriander","petersilie","salbei","thymian","kartoffel","möhre","karotte","zucchini","aubergine","spinat","brokkoli","salat","gurke","pilz","champignon"]))return 0;
+  return 2}
+function covered(name){const s=name.toLowerCase();let m=Object.values(data.pantry).filter(p=>s.includes(p.name.toLowerCase()));
+  m=m.filter(a=>!m.some(b=>b!==a&&b.name.toLowerCase().includes(a.name.toLowerCase())));return m.length>0&&m.every(p=>p.have)}
+function shopping(){const sum={},p=settings().persons||0;
+  Object.values(week().days||{}).forEach(id=>{const r=data.recipes[id];if(!r)return;const f=factor(r,p);
+    (r.ingredients||"").split("\n").filter(l=>l.trim()).forEach(l=>{const m=l.trim().match(ING),name=m[3],unit=m[2]||"";if(covered(name))return;
+      const k=(name+"|"+unit).toLowerCase();sum[k]??={name,unit,n:0};sum[k].n+=num(m[1])*f})});
+  return Object.entries(sum).map(([k,v])=>({k,cat:cat(v.name,v.unit),text:[v.n?fmt(v.n):"",v.unit,v.name].filter(Boolean).join(" ")}))}
+function steps(r){const parts=(r.steps||"").split("\n").map(x=>x.trim()).filter(Boolean);
+  const tips=parts.filter(x=>x.startsWith("Hinweis:")),st=parts.filter(x=>!x.startsWith("Hinweis:"));
+  const badge=st.length>1&&st[0].length<40&&!/^\d+\./.test(st[0])?st.shift():"";return {tips,st,badge}}
+const ingList=(r,p)=>(r.ingredients||"").split("\n").filter(Boolean).map(l=>scaleLine(l,factor(r,p)));
+async function lock(){try{wl=await navigator.wakeLock.request("screen")}catch{}}
+function unlock(){try{wl?.release()}catch{}wl=null}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&view?.cook!==undefined)lock()});
 const BASE="Äpfel,Bananen,Brot,Butter,Eier,Joghurt,Kaffee,Käse,Kartoffeln,Milch,Nudeln,Reis,Tomaten,Zwiebeln,Knoblauch,Spülmittel,Toilettenpapier".split(",");
 
+function cookView(r,st,p){const i=Math.max(0,Math.min(view.cook,st.length-1));
+  app.innerHTML=`<div class="cook"><div class="row"><b class="grow">${esc(r.name)}</b><button data-a="cend">Beenden</button></div>${view.ing?`<ul>${ingList(r,p).map(l=>`<li>${esc(l)}</li>`).join("")}</ul>`:`<p class="step">${esc((st[i]||"").replace(/^\d+\.\s*/,""))}</p>`}<div class="row"><button data-a="cprev" ${i?"":"disabled"}>Zurück</button><button data-a="cing">${view.ing?"Schritt":"Zutaten"}</button><button class="main" data-a="cnext" ${i<st.length-1?"":"disabled"}>Weiter</button></div><p>Schritt ${i+1} von ${st.length}</p></div>`}
 function render(){
-  nav.innerHTML=[["week","Woche"],["shop","Einkauf"],["rec","Rezepte"],["share","Teilen"]].map(([k,t])=>`<button data-a="tab" data-id="${k}" class="${tab==k?"on":""}">${t}</button>`).join("");
+  nav.innerHTML=[["week","Woche"],["shop","Einkauf"],["rec","Rezepte"],["pan","Vorrat"],["share","Teilen"]].map(([k,t])=>`<button data-a="tab" data-id="${k}" class="${tab==k?"on":""}">${t}</button>`).join("");
+  nav.style.display=view?.cook!==undefined?"none":"";
   if(view?.edit!==undefined)return;
   if(view){const r=data.recipes[view.id];if(!r){view=null;return render()}
-    const parts=(r.steps||"").split("\n").map(x=>x.trim()).filter(Boolean);
-    const tips=parts.filter(x=>x.startsWith("Hinweis:")),steps=parts.filter(x=>!x.startsWith("Hinweis:"));
-    const badge=steps.length>1&&steps[0].length<40&&!/^\d+\./.test(steps[0])?steps.shift():"";
-    app.innerHTML=`<div class="card"><div class="prep"><h3>Zubereitung</h3><ol>${steps.map(x=>`<li>${esc(x.replace(/^\d+\.\s*/,""))}</li>`).join("")}</ol>${tips.map(x=>`<p class="tip">${esc(x.slice(8).trim())}</p>`).join("")}</div><div class="side">${r.photo?`<img src="${esc(r.photo)}" alt="">`:""}<h2>${esc(r.name)}</h2>${badge?`<span class="badge">${esc(badge)}</span>`:""}<h3>Zutaten</h3><ul>${(r.ingredients||"").split("\n").filter(Boolean).map(l=>`<li>${esc(l)}</li>`).join("")}</ul></div></div>
+    const {tips,st,badge}=steps(r),s=serv(r),p=view.p||0;
+    if(view.cook!==undefined)return cookView(r,st,p);
+    app.innerHTML=`<div class="card"><div class="prep"><h3>Zubereitung</h3><ol>${st.map(x=>`<li>${esc(x.replace(/^\d+\.\s*/,""))}</li>`).join("")}</ol>${tips.map(x=>`<p class="tip">${esc(x.slice(8).trim())}</p>`).join("")}</div><div class="side">${r.photo?`<img src="${esc(r.photo)}" alt="">`:""}<h2>${esc(r.name)}</h2>${badge?`<span class="badge">${esc(p&&s?badge.replace(/\d+(\s*Portionen)/,p+"$1"):badge)}</span>`:""}<h3>Zutaten</h3><ul>${ingList(r,p).map(l=>`<li>${esc(l)}</li>`).join("")}</ul></div></div>
+    ${s?`<div class="row noprint"><span class="grow">Portionen</span><button data-a="pm" data-id="-1">−</button><b>${p||s}</b><button data-a="pm" data-id="1">+</button></div>`:""}
+    <div class="row noprint"><button class="main grow" data-a="cook">Kochmodus</button></div>
     <div class="row noprint"><button data-a="back">Zurück</button><button data-a="edit" data-id="${view.id}">Ändern</button><button data-a="print">Als PDF</button><button data-a="del" data-id="${view.id}">Löschen</button></div>`;return}
   const toggle=`<div class="row">${["Diese Woche","Nächste Woche"].map((t,i)=>`<button class="grow ${offset==i?"main":""}" data-a="off" data-id="${i}">${t}</button>`).join("")}</div>`;
-  if(tab=="week"){
-    app.innerHTML=`<h1>Wochenplan</h1>${toggle}`+DAYS.map((d,i)=>{const id=week().days?.[i]||"";return `<div class="item">${d}<div class="row"><select class="grow" data-day="${i}" aria-label="${d}"><option value="">nichts geplant</option>${recipes().map(([k,r])=>`<option value="${k}" ${k==id?"selected":""}>${esc(r.name)}</option>`).join("")}</select>${data.recipes[id]?`<button data-a="show" data-id="${id}">Rezept</button>`:""}</div></div>`}).join("")+`<p><button class="main" data-a="dice">🎲 Woche würfeln</button></p>`;
+  if(tab=="week"){const lk=week().locked||{};
+    app.innerHTML=`<h1>Wochenplan</h1>${toggle}`+DAYS.map((d,i)=>{const id=week().days?.[i]||"";return `<div class="item">${d}<div class="row"><select class="grow" data-day="${i}" aria-label="${d}"><option value="">nichts geplant</option>${recipes().map(([k,r])=>`<option value="${k}" ${k==id?"selected":""}>${esc(r.name)}</option>`).join("")}</select><button data-a="lock" data-id="${i}" aria-label="Tag festhalten" title="Beim Würfeln festhalten">${lk[i]?"🔒":"🔓"}</button>${data.recipes[id]?`<button data-a="show" data-id="${id}">Rezept</button>`:""}</div></div>`}).join("")+`<p><button class="main" data-a="dice">🎲 Woche würfeln</button></p>`;
   }else if(tab=="shop"){
-    const checked=week().checked||{};
-    const list=[...shopping().map(x=>({...x,done:checked[x.k]})),...Object.entries(data.items).map(([id,x])=>({id,text:x.text,done:x.done}))].sort((a,b)=>!!a.done-!!b.done);
+    const checked=week().checked||{},p=settings().persons||0,secs=["Obst & Gemüse","Kühlregal","Übriges"];
+    const list=[...shopping().map(x=>({...x,done:checked[x.k]})),...Object.entries(data.items).map(([id,x])=>({id,cat:cat(x.text,""),text:x.text,done:x.done}))];
     const old=document.getElementById("new"),typed=old?.value||"",focus=old&&document.activeElement==old;
     const names=new Set([...BASE,...Object.values(data.items).map(x=>x.text)]);
-    app.innerHTML=`<h1>Einkaufsliste</h1>${toggle}<div class="row"><input type="text" id="new" class="grow" list="sug" placeholder="Artikel hinzufügen"><button class="main" data-a="add">Hinzufügen</button></div><datalist id="sug">${[...names].map(n=>`<option value="${esc(n)}">`).join("")}</datalist>`+
-      (list.map(x=>`<div class="item row ${x.done?"done":""}"><label class="row grow"><input type="checkbox" ${x.done?"checked":""} data-${x.id?"item":"key"}="${esc(x.id||x.k)}"><span>${esc(x.text)}</span></label>${x.id?`<button data-a="rm" data-id="${x.id}" aria-label="Entfernen">✕</button>`:""}</div>`).join("")||"<p>Noch leer. Plane Gerichte oder füge Artikel hinzu.</p>");
+    const rowH=x=>`<div class="item row ${x.done?"done":""}"><label class="row grow"><input type="checkbox" ${x.done?"checked":""} data-${x.id?"item":"key"}="${esc(x.id||x.k)}"><span>${esc(x.text)}</span></label>${x.id?`<button data-a="rm" data-id="${x.id}" aria-label="Entfernen">✕</button>`:""}</div>`;
+    app.innerHTML=`<h1>Einkaufsliste</h1>${toggle}<div class="row"><span>Mengen für</span><select data-p="1" class="grow"><option value="0">wie im Rezept</option>${[1,2,3,4,5,6,7,8].map(n=>`<option value="${n}" ${n==p?"selected":""}>${n} ${n==1?"Person":"Personen"}</option>`).join("")}</select></div><div class="row"><input type="text" id="new" class="grow" list="sug" placeholder="Artikel hinzufügen"><button class="main" data-a="add">Hinzufügen</button></div><datalist id="sug">${[...names].map(n=>`<option value="${esc(n)}">`).join("")}</datalist>`+
+      (secs.map((t,c)=>{const L=list.filter(x=>x.cat==c).sort((a,b)=>!!a.done-!!b.done);return L.length?`<h2 class="sec">${t}</h2>`+L.map(rowH).join(""):""}).join("")||"<p>Noch leer. Plane Gerichte oder füge Artikel hinzu.</p>");
     const inp=document.getElementById("new");inp.value=typed;if(focus)inp.focus();
   }else if(tab=="rec"){
     app.innerHTML=`<h1>Rezepte</h1><p><button class="main" data-a="edit">Neues Rezept</button> <button data-a="imp">Rezept importieren</button></p>`+(recipes().map(([k,r])=>`<div class="item row"><label class="row" title="Beim Würfeln erlaubt"><input type="checkbox" data-dice="${k}" ${r.dice===false?"":"checked"} aria-label="Beim Würfeln erlaubt"> 🎲</label><span class="grow">${esc(r.name)}</span><button data-a="show" data-id="${k}">Öffnen</button></div>`).join("")||"<p>Lege dein erstes Rezept an.</p>");
+  }else if(tab=="pan"){
+    const old=document.getElementById("npan"),typed=old?.value||"",focus=old&&document.activeElement==old;
+    app.innerHTML=`<h1>Vorrat</h1><p>Mit Haken = ist zu Hause und kommt nicht auf die Einkaufsliste. Ohne Haken kommt es auf die Liste, sobald ein Rezept es braucht.</p><div class="row"><input type="text" id="npan" class="grow" placeholder="Zutat hinzufügen"><button class="main" data-a="addp">Hinzufügen</button></div>`+Object.entries(data.pantry).sort((a,b)=>a[1].name.localeCompare(b[1].name,"de")).map(([k,x])=>`<div class="item row"><label class="row grow"><input type="checkbox" data-pan="${esc(k)}" ${x.have?"checked":""}><span>${esc(x.name)}</span></label><button data-a="rmp" data-id="${esc(k)}" aria-label="Entfernen">✕</button></div>`).join("");
+    const inp=document.getElementById("npan");inp.value=typed;if(focus)inp.focus();
   }else{
     app.innerHTML=`<h1>Teilen</h1><p>Schick diesen Link an die zweite Person. Wer ihn hat, sieht und ändert alles.</p><input type="text" readonly value="${esc(location.href)}"><p><button class="main" data-a="copy">Link kopieren</button></p><p>Du hast selbst einen Link bekommen? Hier einfügen:</p><div class="row"><input type="text" id="join" class="grow"><button data-a="join">Verbinden</button></div>`;
   }
@@ -132,7 +166,7 @@ function render(){
 
 function edit(id){
   const r=data.recipes[id]||{};view={edit:id||uid()};photo=r.photo||"";
-  app.innerHTML=`<h1>${id?"Rezept ändern":"Neues Rezept"}</h1><p>Name<input type="text" id="n" value="${esc(r.name)}"></p><p>Zutaten, eine pro Zeile<textarea id="z" rows="8" placeholder="200 g rote Linsen">${esc(r.ingredients)}</textarea></p><p>Zubereitung<textarea id="s" rows="8">${esc(r.steps)}</textarea></p><p>Foto<br><input type="file" id="f" accept="image/*"></p><div class="row"><button class="main" data-a="save">Speichern</button><button data-a="back">Abbrechen</button></div>`;
+  app.innerHTML=`<h1>${id?"Rezept ändern":"Neues Rezept"}</h1><p>Name<input type="text" id="n" value="${esc(r.name)}"></p><p>Portionen (für wie viele Personen das Rezept gedacht ist)<input type="number" id="p" min="1" value="${esc(serv(r)||"")}"></p><p>Zutaten, eine pro Zeile<textarea id="z" rows="8" placeholder="200 g rote Linsen">${esc(r.ingredients)}</textarea></p><p>Zubereitung<textarea id="s" rows="8">${esc(r.steps)}</textarea></p><p>Foto<br><input type="file" id="f" accept="image/*"></p><div class="row"><button class="main" data-a="save">Speichern</button><button data-a="back">Abbrechen</button></div>`;
 }
 
 document.onclick=e=>{
@@ -140,19 +174,35 @@ document.onclick=e=>{
   const {a,id}=b.dataset;
   if(a=="tab"){tab=id;view=null}
   if(a=="off")offset=+id;
-  if(a=="show")view={id};
+  if(a=="show")view={id,p:settings().persons||serv(data.recipes[id])||0};
   if(a=="back")view=null;
   if(a=="edit")return edit(id);
   if(a=="imp"){view={edit:null};app.innerHTML=`<h1>Rezept importieren</h1><p>Text hier einfügen:<textarea id="t" rows="10"></textarea></p><div class="row"><button class="main" data-a="doimp">Importieren</button><button data-a="back">Abbrechen</button></div>`;return}
   if(a=="doimp"){let list;try{const t=document.getElementById("t").value.replace(/[“”„]/g,'"');list=[].concat(JSON.parse(t));if(!list.every(r=>r.name))throw 0}catch{return alert("Der Text ist unvollständig. Bitte den ganzen Block kopieren.")}
-    list.forEach(r=>{const x={name:String(r.name),ingredients:String(r.ingredients||""),steps:String(r.steps||""),photo:""},rid=uid();data.recipes[rid]=x;save("recipes",rid,x)});view=null}
+    list.forEach(r=>{const x={name:String(r.name),ingredients:String(r.ingredients||""),steps:String(r.steps||""),photo:"",servings:+r.servings||0},rid=uid();data.recipes[rid]=x;save("recipes",rid,x)});view=null}
   if(a=="print")return window.print();
   if(a=="del"&&confirm("Rezept wirklich löschen?")){view=null;deleteDoc(ref("recipes",id)).catch(fail)}
   if(a=="save"){const name=document.getElementById("n").value.trim();if(!name)return alert("Bitte gib einen Namen ein.");
-    const rid=view.edit;view={id:rid};data.recipes[rid]={name,ingredients:document.getElementById("z").value,steps:document.getElementById("s").value,photo};save("recipes",rid,data.recipes[rid])}
-  if(a=="dice"){const ids=Object.keys(data.recipes).filter(k=>data.recipes[k].dice!==false);if(!ids.length)return alert("Es ist kein Rezept zum Würfeln freigegeben.");
-    if(Object.values(week().days||{}).some(Boolean)&&!confirm("Vorhandenen Plan überschreiben?"))return;
-    const pool=[...ids].sort(()=>Math.random()-.5),days={};DAYS.forEach((_,i)=>{days[i]=pool.pop()||""});save("weeks",weekId(),{days})}
+    const rid=view.edit;view={id:rid};data.recipes[rid]={name,ingredients:document.getElementById("z").value,steps:document.getElementById("s").value,photo,servings:+document.getElementById("p").value||0};save("recipes",rid,data.recipes[rid])}
+  if(a=="dice"){const lk=week().locked||{},cur=week().days||{};
+    const used=new Set(Object.keys(lk).filter(i=>lk[i]).map(i=>cur[i]).filter(Boolean));
+    const ids=Object.keys(data.recipes).filter(k=>data.recipes[k].dice!==false&&!used.has(k));
+    const free=DAYS.map((_,i)=>i).filter(i=>!lk[i]);
+    if(!free.length)return alert("Alle Tage sind festgehalten.");
+    if(!ids.length)return alert("Es ist kein Rezept zum Würfeln freigegeben.");
+    if(free.some(i=>cur[i])&&!confirm("Nicht festgehaltene Tage neu würfeln?"))return;
+    const last=new Set(Object.values(lastWeek().days||{})),sh=x=>x.sort(()=>Math.random()-.5);
+    const pool=[...sh(ids.filter(k=>last.has(k))),...sh(ids.filter(k=>!last.has(k)))],days={};
+    free.forEach(i=>{days[i]=pool.pop()||""});save("weeks",weekId(),{days})}
+  if(a=="lock")save("weeks",weekId(),{locked:{[id]:!(week().locked||{})[id]}});
+  if(a=="pm"){const r=data.recipes[view.id];view.p=Math.max(1,(view.p||serv(r))+ +id)}
+  if(a=="cook"){view.cook=0;view.ing=false;lock()}
+  if(a=="cnext")view.cook++;
+  if(a=="cprev")view.cook--;
+  if(a=="cing")view.ing=!view.ing;
+  if(a=="cend"){delete view.cook;delete view.ing;unlock()}
+  if(a=="addp"){const i=document.getElementById("npan"),n=i.value.trim();i.value="";if(n)save("pantry",slug(n),{name:n})}
+  if(a=="rmp")deleteDoc(ref("pantry",id)).catch(fail);
   if(a=="add"){const i=document.getElementById("new"),text=i.value.trim();i.value="";if(text)save("items",uid(),{text,done:false})}
   if(a=="rm")deleteDoc(ref("items",id)).catch(fail);
   if(a=="copy")navigator.clipboard.writeText(location.href).then(()=>b.textContent="Link kopiert");
@@ -163,6 +213,8 @@ document.onkeydown=e=>{if(e.key=="Enter"&&e.target.id=="new")document.querySelec
 document.onchange=e=>{
   const t=e.target;
   if(t.dataset.dice)save("recipes",t.dataset.dice,{dice:t.checked});
+  if(t.dataset.p)save("settings","main",{persons:+t.value});
+  if(t.dataset.pan)save("pantry",t.dataset.pan,{have:t.checked});
   if(t.dataset.day)save("weeks",weekId(),{days:{[t.dataset.day]:t.value}});
   if(t.dataset.key)save("weeks",weekId(),{checked:{[t.dataset.key]:t.checked}});
   if(t.dataset.item)save("items",t.dataset.item,{done:t.checked});
@@ -172,7 +224,12 @@ document.onchange=e=>{
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");
 signInAnonymously(getAuth(fb)).then(()=>{
   render();
-  for(const c of Object.keys(data))onSnapshot(collection(db,"households",code,c),s=>{data[c]=Object.fromEntries(s.docs.map(d=>[d.id,d.data()]));render()},fail);
+  const loaded={};let seeded=0;
+  for(const c of Object.keys(data))onSnapshot(collection(db,"households",code,c),s=>{
+    data[c]=Object.fromEntries(s.docs.map(d=>[d.id,d.data()]));
+    if(!s.metadata.fromCache)loaded[c]=1;
+    if(loaded.pantry&&loaded.settings&&!seeded&&!settings().seeded&&!Object.keys(data.pantry).length){seeded=1;DEFAULTS.forEach(n=>save("pantry",slug(n),{name:n}));save("settings","main",{seeded:true})}
+    render()},fail);
 }).catch(e=>app.textContent="Anmeldung fehlgeschlagen: "+e.code+". Ist „Anonym“ in Firebase aktiviert?");
 </script>
 </body>
