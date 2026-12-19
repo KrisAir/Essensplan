@@ -86,7 +86,8 @@ window.onhashchange=()=>location.reload();
 const app=document.getElementById("app"),nav=document.getElementById("nav");
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
 const ref=(c,id)=>doc(db,"households",code,c,id);
-const fail=e=>alert("Speichern/Laden hat nicht geklappt: "+(e.code||e.message));
+let failAt=0;
+const fail=e=>{if(Date.now()-failAt<10000)return;failAt=Date.now();alert("Speichern/Laden hat nicht geklappt: "+(e.code||e.message))};
 const save=(c,id,data)=>setDoc(ref(c,id),data,{merge:true}).catch(fail);
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 
@@ -103,12 +104,19 @@ const settings=()=>data.settings.main||{};
 const lockIcon=on=>`<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="#9aa1a9" stroke-width="2.4" stroke-linecap="round" ${on?"":'transform="rotate(38 16 11)"'}/><rect x="5" y="11" width="14" height="10" rx="2.5" fill="${on?"#a8842c":"#d9cfae"}"/></svg>`;
 const persons=()=>settings().persons??2;
 const persRow=p=>`<div class="row"><span>Personen</span><select data-p="1" class="grow"><option value="0">wie im Rezept</option>${[1,2,3,4,5,6,7,8].map(n=>`<option value="${n}" ${n==p?"selected":""}>${n}</option>`).join("")}</select></div>`;
-const num=x=>{x=parseFloat(String(x).replace(",","."));return isNaN(x)?0:x};
+// Mengen: 200, 1,5, 1/2, ½ und Spannen wie 2-3
+const FRAC={"½":.5,"¼":.25,"¾":.75,"⅓":1/3,"⅔":2/3};
+const N="(?:\\d+(?:[.,]\\d+)?(?:\\s*\\/\\s*\\d+)?|[½¼¾⅓⅔])",AMT=`${N}(?:\\s*[-–]\\s*${N})?`;
+const num=x=>{const s=String(x??"").split(/[-–]/).pop().trim();if(FRAC[s])return FRAC[s];
+  const [a,b]=s.replace(",",".").split("/").map(parseFloat),v=b?a/b:a;return isNaN(v)||!isFinite(v)?0:v};
 const fmt=n=>String(n>=10?Math.round(n):Math.round(n*100)/100).replace(".",",");
 const serv=r=>+r.servings||+((r.steps||"").match(/(\d+)\s*Portionen/)||[])[1]||0;
 const factor=(r,p)=>{const s=serv(r);return p&&s?p/s:1};
-const scaleLine=(l,f)=>f==1?l:l.replace(/^[\d.,]+/,m=>fmt(num(m)*f));
-const ING=/^([\d.,]+)?\s*(?:(g|kg|ml|l|EL|TL|Dosen?|Stk|Bund|Zehen?|Prisen?|Packung|Pck)\.?\s+)?(.+)$/i;
+const scaleLine=(l,f)=>f==1?l:l.replace(new RegExp("^"+AMT),m=>m.replace(new RegExp(N,"g"),x=>fmt(num(x)*f)));
+const ING=new RegExp(`^(${AMT})?\\s*(?:(g|kg|ml|l|EL|TL|Dosen?|Stk|Bund|Zehen?|Prisen?|Packung|Pck)\\.?\\s+)?(.+)$`,"i");
+// Abgehakte Artikel verschwinden 24 Stunden nach dem Abhaken (alte Häkchen ohne Zeitpunkt sofort)
+const DAY=864e5,expired=v=>v===true||typeof v=="number"&&Date.now()-v>DAY;
+const itemGone=x=>x.done&&(x.doneAt==null||expired(x.doneAt));
 const slug=n=>n.toLowerCase().replace(/[^a-z0-9äöüß]+/g,"_");
 const DEFAULTS="Salz,Pfeffer,Cayennepfeffer,Paprikapulver,Kurkuma,Kreuzkümmel,Korianderpulver,Garam Masala,Curry,Muskat,Chiliflocken,Chilipulver,Zimt,Oregano,Italienische Kräuter,Knoblauchpulver,Zucker,Öl,Gemüsebrühe".split(",");
 const has=(s,a)=>a.some(w=>s.includes(w));
@@ -117,7 +125,9 @@ function cat(name,unit){const s=name.toLowerCase();
   if(has(s,["käse","feta","halloumi","mozzarella","joghurt","milch","sahne","butter","eier","quark","gnocchi","tofu","geschnetzelt"]))return 1;
   if(has(s,["zwiebel","knoblauch","ingwer","kürbis","lauch","paprika","tomate","jalape","chili","limette","zitrone","apfel","äpfel","banane","koriander","petersilie","salbei","thymian","kartoffel","möhre","karotte","zucchini","aubergine","spinat","brokkoli","salat","gurke","pilz","champignon"]))return 0;
   return 2}
-function covered(name){const s=name.toLowerCase();let m=Object.values(data.pantry).filter(p=>s.includes(p.name.toLowerCase()));
+// Vorratsname muss ein Wortende treffen: „Olivenöl“ passt zu „Öl“, „Salzkartoffeln“ aber nicht zu „Salz“
+const endsWord=(s,w)=>new RegExp(w.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"(?:n|en|e|s)?(?![a-zäöüß])").test(s);
+function covered(name){const s=name.toLowerCase();let m=Object.values(data.pantry).filter(p=>p.name&&endsWord(s,p.name.toLowerCase()));
   m=m.filter(a=>!m.some(b=>b!==a&&b.name.toLowerCase().includes(a.name.toLowerCase())));return m.length>0&&m.every(p=>p.have)}
 function shopping(){const sum={},p=persons();
   Object.values(week().days||{}).forEach(id=>{const r=data.recipes[id];if(!r)return;const f=factor(r,p);
@@ -154,7 +164,7 @@ function render(){
     app.innerHTML=`<h1>Wochenplan</h1>${toggle}${persRow(persons())}`+DAYS.map((d,i)=>{const id=week().days?.[i]||"";return `<div class="item">${d}<div class="row"><select class="grow" data-day="${i}" aria-label="${d}"><option value="">nichts geplant</option>${recipes().map(([k,r])=>`<option value="${k}" ${k==id?"selected":""}>${esc(r.name)}</option>`).join("")}</select><button data-a="lock" data-id="${i}" aria-label="Tag festhalten" title="Beim Würfeln festhalten">${lockIcon(!!lk[i])}</button>${data.recipes[id]?`<button data-a="show" data-id="${id}">Rezept</button>`:""}</div></div>`}).join("")+`<p><button class="main" data-a="dice">🎲 Woche würfeln</button></p>`;
   }else if(tab=="shop"){
     const checked=week().checked||{},p=persons(),secs=["Obst & Gemüse","Kühlregal","Übriges"];
-    const list=[...shopping().map(x=>({...x,done:checked[x.k]})),...Object.entries(data.items).map(([id,x])=>({id,cat:cat(x.text,""),text:x.text,done:x.done}))];
+    const list=[...shopping().filter(x=>!expired(checked[x.k])).map(x=>({...x,done:checked[x.k]})),...Object.entries(data.items).filter(([,x])=>!itemGone(x)).map(([id,x])=>({id,cat:cat(x.text,""),text:x.text,done:x.done}))];
     const old=document.getElementById("new"),typed=old?.value||"",focus=old&&document.activeElement==old;
     const names=new Set([...BASE,...Object.values(data.items).map(x=>x.text)]);
     const rowH=x=>`<div class="item row ${x.done?"done":""}"><label class="row grow"><input type="checkbox" ${x.done?"checked":""} data-${x.id?"item":"key"}="${esc(x.id||x.k)}"><span>${ico(x.name||x.text)}${esc(x.text)}</span></label>${x.id?`<button data-a="rm" data-id="${x.id}" aria-label="Entfernen">✕</button>`:""}</div>`;
@@ -168,13 +178,13 @@ function render(){
     app.innerHTML=`<h1>Vorrat</h1><div class="row"><input type="text" id="npan" class="grow" placeholder="Zutat hinzufügen"><button class="main" data-a="addp">Hinzufügen</button></div>`+Object.entries(data.pantry).sort((a,b)=>a[1].name.localeCompare(b[1].name,"de")).map(([k,x])=>`<div class="item row"><label class="row grow"><input type="checkbox" data-pan="${esc(k)}" ${x.have?"checked":""}><span>${ico(x.name)}${esc(x.name)}</span></label><button data-a="rmp" data-id="${esc(k)}" aria-label="Entfernen">✕</button></div>`).join("");
     const inp=document.getElementById("npan");inp.value=typed;if(focus)inp.focus();
   }else{
-    app.innerHTML=`<h1>Teilen</h1><p>Schick diesen Link an die zweite Person. Wer ihn hat, sieht und ändert alles.</p><input type="text" readonly value="${esc(location.href)}"><p><button class="main" data-a="copy">Link kopieren</button></p><p style="opacity:.5">Version 6 (18.12.2026)</p><p>Du hast selbst einen Link bekommen? Hier einfügen:</p><div class="row"><input type="text" id="join" class="grow"><button data-a="join">Verbinden</button></div>`;
+    app.innerHTML=`<h1>Teilen</h1><p>Schick diesen Link an die zweite Person. Wer ihn hat, sieht und ändert alles.</p><input type="text" readonly value="${esc(location.href)}"><p><button class="main" data-a="copy">Link kopieren</button></p><p style="opacity:.5">Version 7 (19.12.2026)</p><p>Du hast selbst einen Link bekommen? Hier einfügen:</p><div class="row"><input type="text" id="join" class="grow"><button data-a="join">Verbinden</button></div>`;
   }
 }
 
 function edit(id){
   const r=data.recipes[id]||{};view={edit:id||uid()};photo=r.photo||"";
-  app.innerHTML=`<h1>${id?"Rezept ändern":"Neues Rezept"}</h1><p>Name<input type="text" id="n" value="${esc(r.name)}"></p><p>Portionen (für wie viele Personen das Rezept gedacht ist)<input type="number" id="p" min="1" value="${esc(serv(r)||"")}"></p><p>Zutaten, eine pro Zeile<textarea id="z" rows="8" placeholder="200 g rote Linsen">${esc(r.ingredients)}</textarea></p><p>Zubereitung<textarea id="s" rows="8">${esc(r.steps)}</textarea></p><p>Foto<br><input type="file" id="f" accept="image/*"></p><div class="row"><button class="main" data-a="save">Speichern</button><button data-a="back">Abbrechen</button></div>`;
+  app.innerHTML=`<h1>${id?"Rezept ändern":"Neues Rezept"}</h1><p>Name<input type="text" id="n" value="${esc(r.name)}"></p><p>Portionen (für wie viele Personen das Rezept gedacht ist)<input type="number" id="p" min="1" value="${esc(serv(r)||"")}"></p><p>Zutaten, eine pro Zeile<textarea id="z" rows="8" placeholder="200 g rote Linsen">${esc(r.ingredients)}</textarea></p><p>Zubereitung<textarea id="s" rows="8">${esc(r.steps)}</textarea></p><p>Foto<br><input type="file" id="f" accept="image/*"> <button data-a="nophoto" id="nophoto" ${photo?"":"hidden"}>Foto entfernen</button></p><div class="row"><button class="main" data-a="save">Speichern</button><button data-a="back">Abbrechen</button></div>`;
 }
 
 document.onclick=e=>{
@@ -202,8 +212,14 @@ document.onclick=e=>{
     const last=new Set(Object.values(lastWeek().days||{})),sh=x=>x.sort(()=>Math.random()-.5);
     const pool=[...sh(ids.filter(k=>last.has(k))),...sh(ids.filter(k=>!last.has(k)))],days={};
     free.forEach(i=>{days[i]=pool.pop()||""});save("weeks",weekId(),{days})}
+  if(a=="nophoto"){photo="";document.getElementById("f").value="";b.hidden=true;return}
   if(a=="tocart"){const r=data.recipes[id];if(r){const p=view?.id==id?(view.p||persons()):persons(),f=factor(r,p);let n=0;
-    (r.ingredients||"").split("\n").filter(l=>l.trim()).forEach(l=>{const m=l.trim().match(ING);if(covered(m[3]))return;n++;save("items","r_"+id+"_"+slug(m[3]+(m[2]||"")),{text:scaleLine(l.trim(),f),done:false})});
+    (r.ingredients||"").split("\n").filter(l=>l.trim()).forEach(l=>{const m=l.trim().match(ING);if(covered(m[3]))return;n++;
+      const iid="r_"+id+"_"+slug(m[3]+(m[2]||"")),old=data.items[iid];let text=scaleLine(l.trim(),f);
+      // schon auf der Liste und noch nicht abgehakt: Mengen addieren statt überschreiben
+      if(old&&!old.done){const o=old.text.match(ING),t=text.match(ING);
+        if(o[1]&&t[1]&&(o[2]||"").toLowerCase()==(t[2]||"").toLowerCase())text=text.replace(new RegExp("^"+AMT),fmt(num(o[1])+num(t[1])))}
+      data.items[iid]={text,done:false};save("items",iid,{text,done:false,doneAt:null})});
     alert(n+" Zutaten stehen jetzt auf der Einkaufsliste.")}}
   if(a=="lock")save("weeks",weekId(),{locked:{[id]:!(week().locked||{})[id]}});
   if(a=="pm"){const r=data.recipes[view.id];view.p=Math.max(1,(view.p||serv(r))+ +id)}
@@ -218,18 +234,29 @@ document.onclick=e=>{
   if(a=="join"){const c=document.getElementById("join").value.trim().split("#").pop();if(valid(c))location.hash=c;else alert("Das ist kein gültiger Einladungslink.");return}
   render();
 };
-document.onkeydown=e=>{if(e.key=="Enter"&&e.target.id=="new")document.querySelector('[data-a="add"]').click()};
+document.onkeydown=e=>{if(e.key!="Enter")return;
+  if(e.target.id=="new")document.querySelector('[data-a="add"]').click();
+  if(e.target.id=="npan")document.querySelector('[data-a="addp"]').click()};
 document.onchange=e=>{
   const t=e.target;
   if(t.dataset.dice)save("recipes",t.dataset.dice,{dice:t.checked});
   if(t.dataset.p)save("settings","main",{persons:+t.value});
   if(t.dataset.pan)save("pantry",t.dataset.pan,{have:t.checked});
   if(t.dataset.day)save("weeks",weekId(),{days:{[t.dataset.day]:t.value}});
-  if(t.dataset.key)save("weeks",weekId(),{checked:{[t.dataset.key]:t.checked}});
-  if(t.dataset.item)save("items",t.dataset.item,{done:t.checked});
-  if(t.id=="f"&&t.files[0]){const img=new Image();img.onload=()=>{const s=Math.min(1,900/Math.max(img.width,img.height)),c=document.createElement("canvas");c.width=img.width*s;c.height=img.height*s;c.getContext("2d").drawImage(img,0,0,c.width,c.height);photo=c.toDataURL("image/jpeg",.7);URL.revokeObjectURL(img.src)};img.src=URL.createObjectURL(t.files[0])}
+  // abgehakt: Zeitpunkt merken, nach 24 Stunden verschwindet der Artikel
+  if(t.dataset.key)save("weeks",weekId(),{checked:{[t.dataset.key]:t.checked?Date.now():false}});
+  if(t.dataset.item)save("items",t.dataset.item,{done:t.checked,doneAt:t.checked?Date.now():null});
+  if(t.id=="f"&&t.files[0]){const img=new Image(),sb=document.querySelector('[data-a="save"]'),label=sb.textContent;
+    sb.disabled=true;sb.textContent="Foto wird verkleinert …";
+    const done=()=>{sb.disabled=false;sb.textContent=label;URL.revokeObjectURL(img.src)};
+    img.onload=()=>{const s=Math.min(1,900/Math.max(img.width,img.height)),c=document.createElement("canvas");c.width=img.width*s;c.height=img.height*s;c.getContext("2d").drawImage(img,0,0,c.width,c.height);photo=c.toDataURL("image/jpeg",.7);document.getElementById("nophoto").hidden=false;done()};
+    img.onerror=()=>{done();alert("Das Foto konnte nicht geladen werden.")};
+    img.src=URL.createObjectURL(t.files[0])}
 };
 
+// abgelaufene Einzelartikel endgültig löschen
+const purging=new Set();
+function purge(){Object.entries(data.items).forEach(([id,x])=>{if(itemGone(x)&&!purging.has(id)){purging.add(id);deleteDoc(ref("items",id)).catch(fail)}})}
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");
 signInAnonymously(getAuth(fb)).then(()=>{
   render();
@@ -238,7 +265,12 @@ signInAnonymously(getAuth(fb)).then(()=>{
     data[c]=Object.fromEntries(s.docs.map(d=>[d.id,d.data()]));
     if(!s.metadata.fromCache)loaded[c]=1;
     if(loaded.pantry&&loaded.settings&&!seeded&&!settings().seeded&&!Object.keys(data.pantry).length){seeded=1;DEFAULTS.forEach(n=>save("pantry",slug(n),{name:n}));save("settings","main",{seeded:true})}
+    if(c=="items"&&loaded.items)purge();
     render()},fail);
+  // jede Minute prüfen, ob Artikel abgelaufen sind
+  let shown="";setInterval(()=>{purge();if(tab!="shop"||view)return;
+    const c=week().checked||{},now=Object.keys(c).filter(k=>!expired(c[k])).join()+"|"+Object.keys(data.items).filter(k=>!itemGone(data.items[k])).join();
+    if(shown&&now!=shown)render();shown=now},60000);
 }).catch(e=>app.textContent="Anmeldung fehlgeschlagen: "+e.code+". Ist „Anonym“ in Firebase aktiviert?");
 </script>
 </body>
