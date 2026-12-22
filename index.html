@@ -78,7 +78,8 @@ button:disabled{opacity:.45}
 @media (max-width:480px){nav button{padding:13px 0;font-size:.8rem}}
 .offer b{color:#7a5d14;white-space:nowrap}
 .small{font-size:.85rem;opacity:.7}
-.bonrow input[type=text]:last-of-type{flex:0 0 84px;width:84px;text-align:right}
+.bonrow textarea{resize:none}
+.bonrow input{flex:0 0 84px;width:84px;text-align:right}
 @media print{nav,.noprint{display:none!important}body{background:#fff;padding:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}.card{box-shadow:none}}
 </style>
 </head>
@@ -241,32 +242,64 @@ const bought=()=>Object.entries(data.settings).filter(([k,x])=>k.startsWith("k_"
 const euro=n=>(+n).toFixed(2).replace(".",",")+" €";
 const dDE=s=>String(s||"").split("-").reverse().slice(0,2).join(".")+".";
 const today=()=>wid(new Date());
-const SKIP=/pfand|leergut|rabatt|coupon|gutschein|preisvorteil|ersparnis|mwst|steuer|gegeben|rückgeld|kartenzahlung|girocard|payback|punkte|bonus|(?:eur|€)\s*\/\s*kg|^\s*\d+\s*(?:stk\.?|st\.?)?\s*x\b/i;
+const SKIP=/pfand|leergut|rabatt|coupon|gutschein|preisvorteil|ersparnis|mwst|steuer|gegeben|rückgeld|kartenzahlung|girocard|payback|punkte|bonus|art(?:ikel)?\.?-?\s?nr|^\W*(?:eur|€|preis|artikel|menge|bezeichnung|anzahl)\b[\s\p{L}€]{0,25}$/iu;
 const END=/^\W*(?:summe|gesamt|zu zahlen|total|zwischensumme|betrag)/i;
-function parseBon(text){
-  const lines=text.split("\n").map(l=>l.trim()).filter(Boolean),all=lines.join("\n");
+// Mengenangaben wie „2 x 1,09“, „1,09 x 2“ oder „1,056 kg x 1,27 EUR/kg“
+const QTY=/\d+(?:[.,]\d+)?\s*(?:kg|g|stk\.?|st\.?)?\s*[x×*]\s*\d+[.,]\d{2}\s*(?:€|EUR)?(?:\s*\/\s*\p{L}+)?|\d+[.,]\d{2}\s*(?:€|EUR)?\s*[x×*]\s*\d+(?![.,\d])/giu;
+const PRICE=/^(.*?)(?:^|\s)(-?)\s?(?:€|EUR)?\s?(\d{1,3})\s?[.,]\s?(\d{2})(-?)\s*(?:€|EUR|£)?\s*(?:[A-Z0-9*]{1,2}\s*){0,2}$/;
+const letters=s=>(s.match(/\p{L}/gu)||[]).length;
+const tidy=s=>s.replace(/^[^\p{L}\d]+|[^\p{L}\d%.)-]+$/gu,"").replace(/\s+/g," ");
+const SMALL=new Set("mit und in im für aus vom von ohne am auf der die das zum zur oder je bio jung alt fein mild rot rote roh light pur pro 2er 3er 4er 6er".split(" "));
+// Zeilenumbruch mitten im Wort („Chu“ + „nks“) ohne Leerzeichen verbinden, sonst mit
+function joinName(parts){return parts.reduce((a,b)=>{
+  if(!a)return b;if(/\p{L}-$/u.test(a))return /^\p{Ll}/u.test(b)?a.slice(0,-1)+b:a+b;
+  const w=b.match(/^\p{L}+/u)?.[0]||"",v=a.match(/\p{L}+$/u)?.[0]||"";
+  const cut=/^\p{Ll}/u.test(w)&&!SMALL.has(w)&&v&&!SMALL.has(v.toLowerCase())&&(w.length<=4||v.length<=3||!/[aeiouyäöü]/i.test(w.slice(0,3)));
+  return a+(cut?"":" ")+b},"")}
+// L: erkannte Zeilen mit Text und senkrechter Mitte y. Zeilen ohne Preis kommen zum passenden Preis darüber oder darunter
+function parseBon(L){
+  L=L.map(l=>({y:l.y,text:l.text.trim()})).filter(l=>l.text).sort((a,b)=>a.y-b.y);const all=L.map(l=>l.text).join("\n");
   const market=/\blidl\b/i.test(all)?"Lidl":/edeka|e\s?center/i.test(all)?"Edeka":/\brewe\b/i.test(all)?"Rewe":/\bhit\b/i.test(all)?"HIT":"";
   let date=today();for(const m of all.matchAll(/\b(\d{2})[.,](\d{2})[.,](20\d{2}|\d{2})\b/g)){const s=(m[3].length==2?"20":"")+m[3]+"-"+m[2]+"-"+m[1];if(!isNaN(Date.parse(s))&&s<=today()){date=s;break}}
-  const items=[];
-  for(const l of lines){if(END.test(l))break;if(SKIP.test(l))continue;
-    const m=l.match(/^(.*?)\s+(-?)\s?(\d{1,3})\s?[.,]\s?(\d{2})(-?)\s*(?:€|EUR)?\s*(?:[A-Z0-9*]{1,2}\s*){0,2}$/);if(!m||m[2]||m[5])continue;
-    let name=m[1].replace(/\s+\d+[.,]\d{2}\s*(?:€|EUR)?(?:\s*[x×*]\s*\d*)?.*$/i,"").replace(/^[^\p{L}\d]+|[^\p{L}\d%.)]+$/gu,"").replace(/\s+/g," ");
-    if((name.match(/\p{L}/gu)||[]).length<3)continue;
+  const P=[],T=[];
+  for(const l of L){if(END.test(l.text)){if(P.length)break;continue}if(SKIP.test(l.text))continue;
+    const text=l.text.replace(QTY," ").trim(),m=text.match(PRICE);
+    if(m){if(m[2]||m[5])continue;const name=tidy(m[1]);P.push({y:l.y,price:+(m[3]+"."+m[4]),own:letters(name)>1?name:"",parts:[]})}
+    else{const t=tidy(text);if(letters(t)>1)T.push({y:l.y,text:t})}}
+  const gaps=L.slice(1).map((l,i)=>l.y-L[i].y).filter(g=>g>4).sort((a,b)=>a-b),lh=gaps[Math.floor(gaps.length/4)]||30;
+  const low=s=>/^\p{Ll}/u.test(s);let prev=null;
+  // steht der Preis auf diesem Bon in der letzten Zeile eines Artikels? Dann gehören Zeilen ohne Preis nach unten
+  const down=P.some(p=>low(p.own))&&!T.some(t=>low(t.text));
+  for(const t of T){const a=P.filter(p=>p.y<=t.y).pop(),b=P.find(p=>p.y>t.y),d1=a?t.y-a.y:1e9,d2=b?b.y-t.y:1e9;let to=null;
+    if(d1<.8*lh)to=a;else if(d2<.8*lh)to=b;
+    else if(low(t.text)&&prev&&t.y-prev.y<2*lh&&prev.y>(a?a.y:-1))to=prev.to;
+    else if(low(t.text)&&a&&d1<2*lh)to=a;
+    else if(b&&low(b.own)&&d2<1.6*lh)to=b;
+    else if(b&&!b.own&&d2<3.5*lh)to=b;
+    else if(down&&a&&b&&d2<=d1+.35*lh&&d2<1.6*lh)to=b;
+    else if(a&&d1<=d2+.35*lh&&d1<2.2*lh)to=a;
+    else if(a&&b&&d2<2.2*lh)to=b;
+    t.to=to;prev=t;if(to)to.parts.push(t)}
+  const items=P.map(p=>{let name=joinName([...p.parts,...(p.own?[{y:p.y,text:p.own}]:[])].sort((x,y)=>x.y-y.y).map(x=>x.text));
     if(name==name.toUpperCase())name=name.toLowerCase().replace(/(^|[\s.\/-])(\p{L})/gu,(x,a,b)=>a+b.toUpperCase());
-    items.push({name,price:+(m[3]+"."+m[4])})}
-  return {market,date,items}}
+    return {name,price:p.price}}).filter(x=>letters(x.name)>2);
+  return {market,date,items,text:all}}
 // Texterkennung läuft komplett im Browser, das Foto verlässt das Gerät nicht
 async function readBon(file,say){
   const img=new Image(),url=URL.createObjectURL(file);
   try{await new Promise((ok,no)=>{img.onload=ok;img.onerror=()=>no(Error("Das Foto konnte nicht geladen werden."));img.src=url})}finally{URL.revokeObjectURL(url)}
-  const s=Math.min(2,3000/Math.max(img.width,img.height)),c=document.createElement("canvas");c.width=img.width*s;c.height=img.height*s;
-  const g=c.getContext("2d");g.filter="grayscale(1)";g.drawImage(img,0,0,c.width,c.height);
+  // lange Screenshots nicht über die Höhe klein rechnen, sonst wird die Schrift unlesbar (iPhone-Grenze: 16 Mio. Pixel)
+  const s=Math.min(2,Math.max(3000/Math.max(img.width,img.height),1400/img.width),Math.sqrt(16e6/(img.width*img.height))),c=document.createElement("canvas");c.width=Math.floor(img.width*s);c.height=Math.floor(img.height*s);
+  const g=c.getContext("2d");g.drawImage(img,0,0,c.width,c.height);
+  // dunkler Modus: helle Schrift auf dunklem Grund umkehren
+  const k=document.createElement("canvas");k.width=k.height=32;const kg=k.getContext("2d");kg.drawImage(c,0,0,32,32);const px=kg.getImageData(0,0,32,32).data;let sum=0;for(let i=0;i<px.length;i+=4)sum+=px[i]+px[i+1]+px[i+2];
+  if(sum/(32*32*3)<100){g.globalCompositeOperation="difference";g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height)}
   const T=(await import("https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.esm.min.js")).default;
   const w=await T.createWorker("deu",1,{logger:m=>say(m.status=="recognizing text"?"Bon wird gelesen … "+Math.round(m.progress*100)+" %":"Texterkennung wird geladen …")});
-  try{await w.setParameters({tessedit_pageseg_mode:"6"});return parseBon((await w.recognize(c)).data.text)}finally{w.terminate()}}
-const bonRow=(x={})=>`<div class="row bonrow"><input type="text" class="grow" placeholder="Artikel" aria-label="Artikel" value="${esc(x.name)}"><input type="text" inputmode="decimal" placeholder="Preis" aria-label="Preis" value="${x.price?x.price.toFixed(2).replace(".",","):""}"><button data-a="bondel" aria-label="Zeile entfernen">✕</button></div>`;
+  try{await w.setParameters({tessedit_pageseg_mode:"6"});const {data:d}=await w.recognize(c);return parseBon(d.lines.map(l=>({text:l.text,y:(l.bbox.y0+l.bbox.y1)/2})))}finally{w.terminate()}}
+const bonRow=(x={})=>`<div class="row bonrow"><textarea class="grow" rows="${(x.name||"").length>21?2:1}" placeholder="Artikel" aria-label="Artikel">${esc(x.name)}</textarea><input type="text" inputmode="decimal" placeholder="Preis" aria-label="Preis" value="${x.price?x.price.toFixed(2).replace(".",","):""}"><button data-a="bondel" aria-label="Zeile entfernen">✕</button></div>`;
 function bonView(bon,info){view={bon:1};
-  app.innerHTML=`<h1>Bon prüfen</h1><p>${esc(info)}</p><div class="row"><select id="bm" class="grow" aria-label="Markt"><option value="">Markt wählen</option>${MARKETS.map(m=>`<option ${m==bon.market?"selected":""}>${m}</option>`).join("")}</select><input type="date" id="bd" aria-label="Datum" max="${today()}" value="${bon.date}"></div><div id="bonrows">${(bon.items.length?bon.items:[{}]).map(bonRow).join("")}</div><p><button data-a="bonadd">+ Zeile</button></p><div class="row"><button class="main grow" data-a="bonsave">Käufe speichern</button><button data-a="back">Abbrechen</button></div>`;scrollTo(0,0)}
+  app.innerHTML=`<h1>Bon prüfen</h1><p>${esc(info)}</p><div class="row"><select id="bm" class="grow" aria-label="Markt"><option value="">Markt wählen</option>${MARKETS.map(m=>`<option ${m==bon.market?"selected":""}>${m}</option>`).join("")}</select><input type="date" id="bd" aria-label="Datum" max="${today()}" value="${bon.date}"></div><div id="bonrows">${(bon.items.length?bon.items:[{}]).map(bonRow).join("")}</div><p><button data-a="bonadd">+ Zeile</button></p><div class="row"><button class="main grow" data-a="bonsave">Käufe speichern</button><button data-a="back">Abbrechen</button></div>${bon.text?`<details class="small"><summary>Erkannter Text</summary><pre style="white-space:pre-wrap">${esc(bon.text)}</pre></details>`:""}`;scrollTo(0,0)}
 function offersView(){const o=data.settings.angebote||{},t=today(),L=(o.items||[]).filter(x=>x.bis>=t),buys=bought();
   const by=[...new Set(L.map(x=>x.markt))].sort();
   app.innerHTML=`<h1>Angebote</h1><div class="row"><button class="main grow" data-a="scan" id="scan">Bon scannen</button><button data-a="bonnew">Von Hand</button></div><input type="file" id="bonf" accept="image/*" hidden>`+
@@ -304,7 +337,7 @@ function render(){
     const inp=document.getElementById("npan");inp.value=typed;if(focus)inp.focus();
   }else if(tab=="off"){if(!scanning)offersView();
   }else{
-    app.innerHTML=`<h1>Teilen</h1><p>Schick diesen Link an die zweite Person. Wer ihn hat, sieht und ändert alles.</p><input type="text" readonly value="${esc(location.href)}"><p><button class="main" data-a="copy">Link kopieren</button></p><p style="opacity:.5">Version 11 (22.12.2026)</p><p>Du hast selbst einen Link bekommen? Hier einfügen:</p><div class="row"><input type="text" id="join" class="grow"><button data-a="join">Verbinden</button></div>`;
+    app.innerHTML=`<h1>Teilen</h1><p>Schick diesen Link an die zweite Person. Wer ihn hat, sieht und ändert alles.</p><input type="text" readonly value="${esc(location.href)}"><p><button class="main" data-a="copy">Link kopieren</button></p><p style="opacity:.5">Version 12 (22.12.2026)</p><p>Du hast selbst einen Link bekommen? Hier einfügen:</p><div class="row"><input type="text" id="join" class="grow"><button data-a="join">Verbinden</button></div>`;
   }
 }
 
@@ -362,7 +395,7 @@ document.onclick=e=>{
   if(a=="bondel")return b.parentElement.remove();
   if(a=="bonadd")return document.getElementById("bonrows").insertAdjacentHTML("beforeend",bonRow());
   if(a=="bonsave"){const markt=document.getElementById("bm").value,date=document.getElementById("bd").value||today();
-    const L=[...document.querySelectorAll(".bonrow")].map(r=>{const [n,p]=r.querySelectorAll("input");return {name:n.value.trim(),preis:num(p.value)}}).filter(x=>x.name);
+    const L=[...document.querySelectorAll(".bonrow")].map(r=>{const n=r.querySelector("textarea"),p=r.querySelector("input");return {name:n.value.replace(/\s+/g," ").trim(),preis:num(p.value)}}).filter(x=>x.name);
     if(!L.length)return alert("Es ist noch kein Artikel eingetragen.");if(!markt)return alert("Bitte wähle den Markt aus.");
     L.forEach(x=>save("settings","k_"+slug(x.name),{name:x.name,buys:{[date+" "+markt]:{markt,preis:x.preis}}}));view=null}
   if(a=="rmk")deleteDoc(ref("settings",id)).catch(fail);
