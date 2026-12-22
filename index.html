@@ -249,6 +249,8 @@ const QTY=/\d+(?:[.,]\d+)?\s*(?:kg|g|stk\.?|st\.?)?\s*[x×*]\s*\d+[.,]\d{2}\s*(?
 const PRICE=/^(.*?)(?:^|\s)(-?)\s?(?:€|EUR)?\s?(\d{1,3})\s?[.,]\s?(\d{2})(-?)\s*(?:€|EUR|£)?\s*(?:[A-Z0-9*]{1,2}\s*){0,2}$/;
 const letters=s=>(s.match(/\p{L}/gu)||[]).length;
 const tidy=s=>s.replace(/^[^\p{L}\d]+|[^\p{L}\d%.)-]+$/gu,"").replace(/\s+/g," ");
+// Anzahl vor dem Namen („2x Pesto“) gehört nicht zum Artikel
+const noQty=s=>String(s).replace(/^\d{1,2}\s?[x×]\s+/i,"");
 const SMALL=new Set("mit und in im für aus vom von ohne am auf der die das zum zur oder je bio jung alt fein mild rot rote roh light pur pro 2er 3er 4er 6er".split(" "));
 // Zeilenumbruch mitten im Wort („Chu“ + „nks“) ohne Leerzeichen verbinden, sonst mit
 function joinName(parts){return parts.reduce((a,b)=>{
@@ -280,7 +282,7 @@ function parseBon(L){
     else if(a&&d1<=d2+.35*lh&&d1<2.2*lh)to=a;
     else if(a&&b&&d2<2.2*lh)to=b;
     t.to=to;prev=t;if(to)to.parts.push(t)}
-  const items=P.map(p=>{let name=joinName([...p.parts,...(p.own?[{y:p.y,text:p.own}]:[])].sort((x,y)=>x.y-y.y).map(x=>x.text));
+  const items=P.map(p=>{let name=joinName([...p.parts,...(p.own?[{y:p.y,text:p.own}]:[])].sort((x,y)=>x.y-y.y).map(x=>x.text));name=noQty(name);
     if(name==name.toUpperCase())name=name.toLowerCase().replace(/(^|[\s.\/-])(\p{L})/gu,(x,a,b)=>a+b.toUpperCase());
     return {name,price:p.price}}).filter(x=>letters(x.name)>2);
   return {market,date,items,text:all}}
@@ -305,7 +307,7 @@ function offersView(){const o=data.settings.angebote||{},t=today(),L=(o.items||[
   app.innerHTML=`<h1>Angebote</h1><div class="row"><button class="main grow" data-a="scan" id="scan">Bon scannen</button><button data-a="bonnew">Von Hand</button></div><input type="file" id="bonf" accept="image/*" hidden>`+
     `<h2 class="sec">Gerade im Angebot</h2>`+(by.map(m=>`<h2 class="sec">${esc(m)}</h2>`+L.filter(x=>x.markt==m).sort((a,b)=>a.von<b.von?-1:1).map(x=>`<div class="item row offer"><span class="grow">${ico(x.artikel)}${esc(x.artikel)}<br><span class="small">${x.von>t?"ab "+dDE(x.von)+" ":""}bis ${dDE(x.bis)}${x.kauf?" · dein Kauf: "+esc(x.kauf):""}</span></span><b>${euro(x.preis)}</b>${x.statt?`<s class="small">${euro(x.statt)}</s>`:""}</div>`).join("")).join("")||`<p>${!buys.length?"Scanne zuerst einen Bon. Danach siehst du hier, was davon im Angebot ist.":!o.stand?"Es wurde noch nicht nach Angeboten gesucht.":"Für deine Käufe wurde kein aktuelles Angebot gefunden."}</p>`)+
     (o.stand?`<p class="small">Zuletzt gesucht: ${new Date(o.stand).toLocaleDateString("de-DE")}${o.hinweis?" · "+esc(o.hinweis):""}</p>`:"")+
-    (buys.length?`<h2 class="sec">Meine Käufe</h2>`+buys.map(([k,x])=>{const last=Object.keys(x.buys||{}).sort().pop()||"",b=x.buys?.[last]||{};return `<div class="item row"><span class="grow">${ico(x.name)}${esc(x.name)}<br><span class="small">${[b.markt,b.preis?euro(b.preis):"",last?dDE(last.slice(0,10)):""].filter(Boolean).map(esc).join(" · ")}</span></span><button data-a="rmk" data-id="${esc(k)}" aria-label="Entfernen">✕</button></div>`}).join(""):"")}
+    (buys.length?`<h2 class="sec">Meine Käufe</h2>`+buys.map(([k,x])=>{const last=Object.keys(x.buys||{}).sort().pop()||"",b=x.buys?.[last]||{};return `<div class="item row"><span class="grow">${ico(x.name)}${esc(noQty(x.name))}<br><span class="small">${[b.markt,b.preis?euro(b.preis):"",last?dDE(last.slice(0,10)):""].filter(Boolean).map(esc).join(" · ")}</span></span><button data-a="rmk" data-id="${esc(k)}" aria-label="Entfernen">✕</button></div>`}).join(""):"")}
 function render(){
   nav.innerHTML=[["week","Woche"],["shop","Einkauf"],["rec","Rezepte"],["pan","Vorrat"],["off","Angebote"],["share","Teilen"]].map(([k,t])=>`<button data-a="tab" data-id="${k}" class="${tab==k?"on":""}">${t}</button>`).join("");
   nav.style.display=view?.cook!==undefined?"none":"";
@@ -337,7 +339,7 @@ function render(){
     const inp=document.getElementById("npan");inp.value=typed;if(focus)inp.focus();
   }else if(tab=="off"){if(!scanning)offersView();
   }else{
-    app.innerHTML=`<h1>Teilen</h1><p>Schick diesen Link an die zweite Person. Wer ihn hat, sieht und ändert alles.</p><input type="text" readonly value="${esc(location.href)}"><p><button class="main" data-a="copy">Link kopieren</button></p><p style="opacity:.5">Version 12 (22.12.2026)</p><p>Du hast selbst einen Link bekommen? Hier einfügen:</p><div class="row"><input type="text" id="join" class="grow"><button data-a="join">Verbinden</button></div>`;
+    app.innerHTML=`<h1>Teilen</h1><p>Schick diesen Link an die zweite Person. Wer ihn hat, sieht und ändert alles.</p><input type="text" readonly value="${esc(location.href)}"><p><button class="main" data-a="copy">Link kopieren</button></p><p style="opacity:.5">Version 13 (22.12.2026)</p><p>Du hast selbst einen Link bekommen? Hier einfügen:</p><div class="row"><input type="text" id="join" class="grow"><button data-a="join">Verbinden</button></div>`;
   }
 }
 
@@ -397,7 +399,7 @@ document.onclick=e=>{
   if(a=="bonsave"){const markt=document.getElementById("bm").value,date=document.getElementById("bd").value||today();
     const L=[...document.querySelectorAll(".bonrow")].map(r=>{const n=r.querySelector("textarea"),p=r.querySelector("input");return {name:n.value.replace(/\s+/g," ").trim(),preis:num(p.value)}}).filter(x=>x.name);
     if(!L.length)return alert("Es ist noch kein Artikel eingetragen.");if(!markt)return alert("Bitte wähle den Markt aus.");
-    L.forEach(x=>save("settings","k_"+slug(x.name),{name:x.name,buys:{[date+" "+markt]:{markt,preis:x.preis}}}));view=null}
+    L.forEach(x=>save("settings",bought().find(([,o])=>slug(noQty(o.name))==slug(x.name))?.[0]||"k_"+slug(x.name),{name:x.name,buys:{[date+" "+markt]:{markt,preis:x.preis}}}));view=null}
   if(a=="rmk")deleteDoc(ref("settings",id)).catch(fail);
   if(a=="addp"){const i=document.getElementById("npan"),n=i.value.trim();i.value="";if(n)save("pantry",slug(n),{name:n})}
   if(a=="rmp")deleteDoc(ref("pantry",id)).catch(fail);
